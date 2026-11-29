@@ -17,7 +17,9 @@ import (
 
 type fakeSource struct {
 	source.Source
-	query string
+	query        string
+	runCount     int
+	firstRunOnly bool
 }
 
 func (s *fakeSource) Name() string { return "fake" }
@@ -25,7 +27,10 @@ func (s *fakeSource) Name() string { return "fake" }
 func (s *fakeSource) Run(_ context.Context, query string, _ *session.Session) <-chan source.Result {
 	s.query = query
 	results := make(chan source.Result, 1)
-	results <- source.Result{Source: s.Name(), Type: source.Url, Value: "https://www.example.com/login"}
+	s.runCount++
+	if !s.firstRunOnly || s.runCount == 1 {
+		results <- source.Result{Source: s.Name(), Type: source.Url, Value: "https://www.example.com/login"}
+	}
 	close(results)
 	return results
 }
@@ -45,6 +50,45 @@ func TestEnumerateMultipleUrlsNamesOutputFileAfterHost(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "example.com.txt")); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestEnumerateMultipleUrlsPreservesOutputForRepeatedHost(t *testing.T) {
+	for _, tt := range []struct {
+		name         string
+		firstRunOnly bool
+		want         string
+	}{
+		{"both queries return results", false, "https://www.example.com/login\nhttps://www.example.com/login\n"},
+		{"second query returns no results", true, "https://www.example.com/login\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := &fakeSource{firstRunOnly: tt.firstRunOnly}
+			agent.AllSources[fake.Name()] = fake
+			t.Cleanup(func() { delete(agent.AllSources, fake.Name()) })
+
+			dir := t.TempDir()
+			outputFile := filepath.Join(dir, "example.com.txt")
+			if err := os.WriteFile(outputFile, []byte("stale results\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			runner := &Runner{
+				options: &Options{Timeout: 5, MaxEnumerationTime: 1, OutputDirectory: dir},
+				agent:   agent.New([]string{fake.Name()}, nil, false),
+			}
+			input := strings.NewReader("example.com\nhttps://example.com\n")
+			if err := runner.EnumerateMultipleUrls(input, nil); err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := os.ReadFile(outputFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != tt.want {
+				t.Errorf("output %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
