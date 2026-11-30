@@ -25,6 +25,8 @@ const (
 
 var year = time.Now().Year()
 
+var headers = map[string]string{"Host": "index.commoncrawl.org"}
+
 type indexResponse struct {
 	ID     string `json:"id"`
 	APIURL string `json:"cdx-api"`
@@ -127,7 +129,6 @@ func (s *Source) Statistics() source.Statistics {
 }
 
 func (s *Source) getURLs(ctx context.Context, searchURL, rootURL string, sess *session.Session, results chan source.Result) {
-	var headers = map[string]string{"Host": "index.commoncrawl.org"}
 	u, err := url.Parse(searchURL)
 	if err != nil {
 		results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
@@ -136,10 +137,46 @@ func (s *Source) getURLs(ctx context.Context, searchURL, rootURL string, sess *s
 	}
 	q := u.Query()
 	q.Set("url", "*."+rootURL)
+
+	// the index server returns only the first page unless one is requested
+	pages, err := s.numPages(ctx, u, q, sess)
+	if err != nil {
+		results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
+		s.errors++
+		return
+	}
 	q.Set("output", "text")
 	q.Set("fl", "url")
-	u.RawQuery = q.Encode()
-	currentSearchURL := u.String()
+	for page := 0; page < pages && ctx.Err() == nil; page++ {
+		q.Set("page", strconv.Itoa(page))
+		u.RawQuery = q.Encode()
+		s.getPage(ctx, u.String(), sess, results)
+	}
+}
+
+func (s *Source) numPages(ctx context.Context, u *url.URL, q url.Values, sess *session.Session) (int, error) {
+	q.Set("showNumPages", "true")
+	defer q.Del("showNumPages")
+	pageURL := *u
+	pageURL.RawQuery = q.Encode()
+	resp, err := sess.Get(ctx, pageURL.String(), "", headers)
+	if err != nil {
+		sess.DiscardHTTPResponse(resp)
+		return 0, err
+	}
+	defer func() {
+		_ = resp.Body.Close()
+	}()
+	var info struct {
+		Pages int `json:"pages"`
+	}
+	if err := jsoniter.NewDecoder(resp.Body).Decode(&info); err != nil {
+		return 0, err
+	}
+	return info.Pages, nil
+}
+
+func (s *Source) getPage(ctx context.Context, currentSearchURL string, sess *session.Session, results chan source.Result) {
 	resp, err := sess.Get(ctx, currentSearchURL, "", headers)
 	if err != nil {
 		results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
