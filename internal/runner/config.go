@@ -2,6 +2,7 @@ package runner
 
 import (
 	"os"
+	"path/filepath"
 
 	"gopkg.in/yaml.v3"
 
@@ -13,6 +14,10 @@ import (
 
 // createProviderConfigYAML marshals the input map to the given location on the disk
 func createProviderConfigYAML(configFilePath string) error {
+	// the config directory does not exist on a first run
+	if err := os.MkdirAll(filepath.Dir(configFilePath), 0o755); err != nil {
+		return err
+	}
 	configFile, err := os.Create(configFilePath)
 	if err != nil {
 		return err

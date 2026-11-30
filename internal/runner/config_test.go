@@ -31,3 +31,13 @@ func TestProviderConfigListsSourcesThatAcceptKeys(t *testing.T) {
 		t.Errorf("provider config lists keyless source waybackarchive: %s", data)
 	}
 }
+
+func TestCreateProviderConfigCreatesMissingDirectory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing", "urlfinder", "provider-config.yaml")
+	if err := createProviderConfigYAML(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+}
