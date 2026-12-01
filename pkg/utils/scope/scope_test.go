@@ -41,6 +41,22 @@ func TestManagerValidate(t *testing.T) {
 			require.NoError(t, err, "could not validate host")
 			require.True(t, validated, "could not get correct in-scope validation")
 		})
+		t.Run("rdn-label-boundary", func(t *testing.T) {
+			manager, err := NewManager(nil, nil, "rdn", false)
+			require.NoError(t, err, "could not create scope manager")
+
+			for host, want := range map[string]bool{
+				"https://example.com/":         true,
+				"https://www.example.com/":     true,
+				"https://badexample.com/":      false,
+				"https://example.com.evil.io/": false,
+			} {
+				parsed, _ := urlutil.Parse(host)
+				validated, err := manager.Validate(parsed.URL, "example.com")
+				require.NoError(t, err, "could not validate host")
+				require.Equal(t, want, validated, host)
+			}
+		})
 		t.Run("localhost", func(t *testing.T) {
 			manager, err := NewManager(nil, nil, "rdn", false)
 			require.NoError(t, err, "could not create scope manager")

@@ -134,7 +134,7 @@ func (m *Manager) validateDNS(hostname, rootHostname string) (bool, error) {
 	case dnDnsScopeField:
 		return strings.Contains(hostname, dn), nil
 	case rdnDnsScopeField:
-		return strings.HasSuffix(hostname, rdn), nil
+		return hostname == rdn || strings.HasSuffix(hostname, "."+rdn), nil
 	}
 	return false, nil
 }
