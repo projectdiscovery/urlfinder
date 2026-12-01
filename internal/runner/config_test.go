@@ -3,6 +3,7 @@ package runner
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -29,5 +30,25 @@ func TestProviderConfigListsSourcesThatAcceptKeys(t *testing.T) {
 	}
 	if _, ok := keys["waybackarchive"]; ok {
 		t.Errorf("provider config lists keyless source waybackarchive: %s", data)
+	}
+}
+
+func TestCreateProviderConfigCreatesMissingDirectory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing", "urlfinder", "provider-config.yaml")
+	if err := createProviderConfigYAML(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Windows does not report unix permission bits
+	if runtime.GOOS != "windows" {
+		if perm := info.Mode().Perm(); perm&0o077 != 0 {
+			t.Errorf("config directory is accessible to other users: %o", perm)
+		}
 	}
 }
