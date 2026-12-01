@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
+	"io"
 	"math"
 	"net"
 	"net/http"
@@ -13,6 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/projectdiscovery/gologger"
+	"github.com/projectdiscovery/gologger/levels"
+	"github.com/projectdiscovery/gologger/writer"
 	"github.com/projectdiscovery/ratelimit"
 )
 
@@ -135,4 +140,93 @@ func TestSessionPlainHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	sess.DiscardHTTPResponse(resp)
+}
+
+type logRecorder struct{ strings.Builder }
+
+func (r *logRecorder) Write(data []byte, _ levels.Level) { _, _ = r.Builder.Write(data) }
+
+func recordLogs(t *testing.T) *logRecorder {
+	t.Helper()
+	recorder := &logRecorder{}
+	gologger.DefaultLogger.SetWriter(recorder)
+	gologger.DefaultLogger.SetMaxLevel(levels.LevelVerbose)
+	t.Cleanup(func() {
+		gologger.DefaultLogger.SetWriter(writer.NewCLI())
+		gologger.DefaultLogger.SetMaxLevel(levels.LevelInfo)
+	})
+	return recorder
+}
+
+func TestInvalidProxyWarningOmitsCredentials(t *testing.T) {
+	for _, proxy := range []string{"http://user:password@example.com:invalid", "http://user:password%zz@example.com"} {
+		t.Run(proxy, func(t *testing.T) {
+			logs := recordLogs(t)
+			sess, err := NewSession("example.com", proxy, nil, 5)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer sess.Client.CloseIdleConnections()
+			if !strings.Contains(logs.String(), "Invalid proxy provided") {
+				t.Fatalf("missing warning: %s", logs.String())
+			}
+			if strings.Contains(logs.String(), "password") || strings.Contains(logs.String(), "user") {
+				t.Fatalf("proxy credentials leaked: %s", logs.String())
+			}
+		})
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestRequestErrorsRedactAPIKey(t *testing.T) {
+	failure := errors.New("connection failed")
+	for _, transportFailure := range []bool{true, false} {
+		for _, query := range []string{"apikey=secret&domain=example.com", "domain=example.com&apikey=secret%2Bkey&apikey=secondsecret", "apikey=secret;key&domain=example.com"} {
+			t.Run(fmt.Sprintf("transport=%v/%s", transportFailure, query), func(t *testing.T) {
+				logs := recordLogs(t)
+				sess, ctx := newTestSession(t)
+				sess.Client.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					if req.URL.RawQuery != query {
+						t.Fatalf("request query changed: %s", req.URL.RawQuery)
+					}
+					if transportFailure {
+						return nil, failure
+					}
+					return &http.Response{StatusCode: http.StatusForbidden, Body: io.NopCloser(strings.NewReader("denied")), Header: make(http.Header)}, nil
+				})
+				resp, err := sess.SimpleGet(ctx, "https://example.com/report?"+query)
+				sess.DiscardHTTPResponse(resp)
+				if err == nil {
+					t.Fatal("expected request error")
+				}
+				if transportFailure && !errors.Is(err, failure) {
+					t.Fatalf("lost transport error: %v", err)
+				}
+				want := "unexpected status code 403"
+				if transportFailure {
+					want = failure.Error()
+				}
+				if !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "example.com/report") {
+					t.Fatalf("lost failure context: %v", err)
+				}
+				if strings.Contains(err.Error()+logs.String(), "secret") {
+					t.Fatalf("API key leaked: %v %s", err, logs.String())
+				}
+			})
+		}
+	}
+}
+
+func TestMalformedRequestErrorRedactsAPIKey(t *testing.T) {
+	sess, ctx := newTestSession(t)
+	_, err := sess.SimpleGet(ctx, "https://example.com:invalid/report?apikey=secret")
+	if err == nil || !strings.Contains(err.Error(), "invalid port") {
+		t.Fatalf("expected invalid port error, got %v", err)
+	}
+	if strings.Contains(err.Error(), "secret") {
+		t.Fatalf("API key leaked: %v", err)
+	}
 }

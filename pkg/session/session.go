@@ -57,7 +57,7 @@ func NewSession(query string, proxy string, multiRateLimiter *ratelimit.MultiLim
 		proxyURL, _ := url.Parse(proxy)
 		if proxyURL == nil {
 			// Log warning but continue anyway
-			gologger.Warning().Msgf("Invalid proxy provided: %s", proxy)
+			gologger.Warning().Msg("Invalid proxy provided")
 		} else {
 			Transport.Proxy = http.ProxyURL(proxyURL)
 		}
@@ -130,7 +130,7 @@ func (s *Session) SimplePost(ctx context.Context, postURL, contentType string, b
 func (s *Session) HTTPRequest(ctx context.Context, method, requestURL, cookies string, headers map[string]string, body io.Reader, basicAuth BasicAuth) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, requestURL, body)
 	if err != nil {
-		return nil, err
+		return nil, redactURLError(err)
 	}
 
 	req.Header.Set("User-Agent", uarand.GetRandom())
@@ -180,11 +180,11 @@ func (s *Session) Close() {
 func httpRequestWrapper(client *http.Client, request *http.Request) (*http.Response, error) {
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, err
+		return nil, redactURLError(err)
 	}
 
 	if response.StatusCode != http.StatusOK {
-		requestURL, _ := url.QueryUnescape(request.URL.String())
+		requestURL := redactURL(request.URL.String())
 
 		gologger.Debug().MsgFunc(func() string {
 			buffer := new(bytes.Buffer)
@@ -194,4 +194,29 @@ func httpRequestWrapper(client *http.Client, request *http.Request) (*http.Respo
 		return response, fmt.Errorf("unexpected status code %d received from %s", response.StatusCode, requestURL)
 	}
 	return response, nil
+}
+
+func redactURL(rawURL string) string {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return "[redacted URL]"
+	}
+	query, err := url.ParseQuery(parsed.RawQuery)
+	if err != nil {
+		parsed.RawQuery = "REDACTED"
+	} else if query.Has("apikey") {
+		query.Set("apikey", "REDACTED")
+		parsed.RawQuery = query.Encode()
+	}
+	return parsed.Redacted()
+}
+
+func redactURLError(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		redacted := *urlErr
+		redacted.URL = redactURL(urlErr.URL)
+		return &redacted
+	}
+	return err
 }
