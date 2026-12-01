@@ -66,6 +66,9 @@ func stripRegexString(val string) string {
 
 // configureOutput configures the output on the screen
 func (options *Options) configureOutput() {
+	// gologger ranks warnings below its default info level, which would hide
+	// source failures in a normal run
+	gologger.DefaultLogger.SetMaxLevel(levels.LevelWarning)
 	// If the user desires verbose output, show verbose output
 	if options.Verbose {
 		gologger.DefaultLogger.SetMaxLevel(levels.LevelVerbose)

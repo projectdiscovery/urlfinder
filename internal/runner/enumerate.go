@@ -131,8 +131,7 @@ func (r *Runner) EnumerateSingleQueryWithCtx(ctx context.Context, query string, 
 	gologger.Info().Msgf("Found %d urls for %s in %s\n", numberOfUrls, query, duration)
 	if len(cutOffSources) > 0 {
 		slices.Sort(cutOffSources)
-		// Info, not Warning: the default log level drops warnings unless -v is set
-		gologger.Info().Msgf("Results may be incomplete: %s did not finish within -max-time (%dm)\n", strings.Join(cutOffSources, ", "), r.options.MaxEnumerationTime)
+		gologger.Warning().Msgf("Results may be incomplete: %s did not finish within -max-time (%dm)\n", strings.Join(cutOffSources, ", "), r.options.MaxEnumerationTime)
 	}
 
 	if r.options.Statistics {
