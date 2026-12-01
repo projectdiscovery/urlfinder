@@ -15,7 +15,7 @@ import (
 // createProviderConfigYAML marshals the input map to the given location on the disk
 func createProviderConfigYAML(configFilePath string) error {
 	// the config directory does not exist on a first run
-	if err := os.MkdirAll(filepath.Dir(configFilePath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(configFilePath), 0o700); err != nil {
 		return err
 	}
 	configFile, err := os.Create(configFilePath)
