@@ -109,11 +109,14 @@ func (r *Runner) EnumerateMultipleUrls(reader io.Reader, writers []io.Writer) er
 // We keep enumerating urls for a given query until we reach an error
 func (r *Runner) EnumerateMultipleUrlsWithCtx(ctx context.Context, reader io.Reader, writers []io.Writer) error {
 	scanner := bufio.NewScanner(reader)
+	openedOutputFiles := make(map[string]bool)
 	for scanner.Scan() {
 		url, err := sanitize(scanner.Text())
 		if errors.Is(err, ErrEmptyInput) {
 			continue
 		}
+		// also used to name the file under -output-dir
+		url = normalizeQuery(url)
 
 		var file *os.File
 		// If the user has specified an output file, use that output file instead
@@ -139,11 +142,13 @@ func (r *Runner) EnumerateMultipleUrlsWithCtx(ctx context.Context, reader io.Rea
 			}
 
 			outputWriter := NewOutputWriter(r.options.JSON)
-			file, err = outputWriter.createFile(outputFile, false)
+			// Replace output from previous runs on the first open only.
+			file, err = outputWriter.createFile(outputFile, openedOutputFiles[outputFile])
 			if err != nil {
 				gologger.Error().Msgf("Could not create file %s for %s: %s\n", r.options.OutputFile, r.options.URLs, err)
 				return err
 			}
+			openedOutputFiles[outputFile] = true
 
 			err = r.EnumerateSingleQueryWithCtx(ctx, url, append(writers, file))
 
