@@ -27,6 +27,8 @@ func TestRegexUrlExtractorExtract(t *testing.T) {
 		{"upper case", "HTTPS://EXAMPLE.COM/x", []string{"HTTPS://EXAMPLE.COM/x"}},
 		{"trailing dot", "https://example.com./x", []string{"https://example.com./x"}},
 		{"userinfo", "https://user:pw@example.com/x", []string{"https://user:pw@example.com/x"}},
+		{"userinfo with empty username", "https://:pw@example.com/x", []string{"https://:pw@example.com/x"}},
+		{"bare at sign is not userinfo", "@example.com", nil},
 		// must stay dropped
 		{"suffix of another label", "https://evilexample.com/x", nil},
 		{"query as a prefix of another domain", "https://example.com.evil.com/x", nil},
