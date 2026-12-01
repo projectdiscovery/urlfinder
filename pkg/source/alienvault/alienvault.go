@@ -12,6 +12,9 @@ import (
 	urlutil "github.com/projectdiscovery/utils/url"
 )
 
+// OTX defaults to 10 URLs per page; 500 is its maximum
+const pageSize = 500
+
 type alienvaultResponse struct {
 	URLList []url `json:"url_list"`
 	HasNext bool  `json:"has_next"`
@@ -51,7 +54,7 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 
 		page := 1
 		for {
-			apiURL := fmt.Sprintf("https://otx.alienvault.com/api/v1/indicators/domain/%s/url_list?page=%d", rootUrl, page)
+			apiURL := fmt.Sprintf("https://otx.alienvault.com/api/v1/indicators/domain/%s/url_list?limit=%d&page=%d", rootUrl, pageSize, page)
 			resp, err := sess.Get(ctx, apiURL, "", headers)
 			if err != nil {
 				results <- source.Result{Source: s.Name(), Error: err, Type: source.Error}
