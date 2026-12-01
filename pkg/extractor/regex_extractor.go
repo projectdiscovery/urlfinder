@@ -12,7 +12,11 @@ type RegexUrlExtractor struct {
 // NewRegexUrlExtractor creates a new regular expression to extract urls
 func NewRegexUrlExtractor(query string) (*RegexUrlExtractor, error) {
 	query = regexp.QuoteMeta(query)
-	extractor, err := regexp.Compile(`^(?:http://|https://)?(?:www\.)?(?:[a-zA-Z0-9-]+\.)*` + query + `(?:/.*)?$`)
+	// The text must be a url (or a bare host) whose host is the query or a
+	// subdomain of it on a label boundary. Anything the url can carry after the
+	// host is allowed: a port, a path, a query string or a fragment. Host names
+	// and schemes are case-insensitive, and labels may contain underscores.
+	extractor, err := regexp.Compile(`(?i)^(?:https?://)?(?:[^/@?#\s:]+(?::[^/@?#\s]*)?@)?(?:www\.)?(?:[a-z0-9_-]+\.)*` + query + `\.?(?::\d{1,5})?(?:[/?#].*)?$`)
 	if err != nil {
 		return nil, err
 	}
