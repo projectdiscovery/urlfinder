@@ -132,3 +132,37 @@ func TestRunSendsAPIKeyOnlyWhenConfigured(t *testing.T) {
 		})
 	}
 }
+
+func TestRunRequestsFullPages(t *testing.T) {
+	ctx := context.WithValue(context.Background(), session.CtxSourceArg, "alienvault")
+	multiRateLimiter, err := ratelimit.NewMultiLimiter(ctx, &ratelimit.Options{
+		Key:         "alienvault",
+		IsUnlimited: true,
+		MaxCount:    math.MaxUint32,
+		Duration:    time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer multiRateLimiter.Stop()
+
+	var limit string
+	src := &Source{}
+	sess := &session.Session{
+		Client: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			limit = req.URL.Query().Get("limit")
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"url_list":[],"has_next":false}`)),
+				Header:     make(http.Header),
+			}, nil
+		})},
+		MultiRateLimiter: multiRateLimiter,
+	}
+
+	for range src.Run(ctx, "example.com", sess) {
+	}
+	if limit != "500" {
+		t.Fatalf("limit = %q, want 500", limit)
+	}
+}
