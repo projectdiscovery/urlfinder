@@ -3,6 +3,8 @@ package commoncrawl
 import (
 	"bufio"
 	"context"
+	"fmt"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -21,6 +23,11 @@ const (
 	// cdx lines can exceed bufio.Scanner's 64KB default, which silently truncates results
 	initialScanBuffer = 64 * 1024
 	maxScanBuffer     = 4 * 1024 * 1024
+
+	// the index frontend returns intermittent 502/504s, so retry a failed request
+	// before giving up on the page (or on the whole index for the page count)
+	maxAttempts       = 3
+	defaultRetryDelay = 5 * time.Second
 )
 
 var year = time.Now().Year()
@@ -33,9 +40,10 @@ type indexResponse struct {
 }
 
 type Source struct {
-	timeTaken time.Duration
-	errors    int
-	results   int
+	retryDelay time.Duration
+	timeTaken  time.Duration
+	errors     int
+	results    int
 }
 
 func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session) <-chan source.Result {
@@ -159,9 +167,8 @@ func (s *Source) numPages(ctx context.Context, u *url.URL, q url.Values, sess *s
 	defer q.Del("showNumPages")
 	pageURL := *u
 	pageURL.RawQuery = q.Encode()
-	resp, err := sess.Get(ctx, pageURL.String(), "", headers)
+	resp, err := s.getWithRetry(ctx, pageURL.String(), sess)
 	if err != nil {
-		sess.DiscardHTTPResponse(resp)
 		return 0, err
 	}
 	defer func() {
@@ -177,11 +184,10 @@ func (s *Source) numPages(ctx context.Context, u *url.URL, q url.Values, sess *s
 }
 
 func (s *Source) getPage(ctx context.Context, currentSearchURL string, sess *session.Session, results chan source.Result) {
-	resp, err := sess.Get(ctx, currentSearchURL, "", headers)
+	resp, err := s.getWithRetry(ctx, currentSearchURL, sess)
 	if err != nil {
 		results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
 		s.errors++
-		sess.DiscardHTTPResponse(resp)
 		return
 	}
 
@@ -209,4 +215,31 @@ func (s *Source) getPage(ctx context.Context, currentSearchURL string, sess *ses
 		results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
 		s.errors++
 	}
+}
+
+// getWithRetry retries a request that fails before any of its body is read, so a
+// retried page never duplicates output.
+func (s *Source) getWithRetry(ctx context.Context, requestURL string, sess *session.Session) (*http.Response, error) {
+	retryDelay := defaultRetryDelay
+	if s.retryDelay > 0 {
+		retryDelay = s.retryDelay
+	}
+
+	var err error
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		var resp *http.Response
+		if resp, err = sess.Get(ctx, requestURL, "", headers); err == nil {
+			return resp, nil
+		}
+		sess.DiscardHTTPResponse(resp)
+		if attempt == maxAttempts {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(retryDelay * time.Duration(attempt)):
+		}
+	}
+	return nil, fmt.Errorf("commoncrawl request failed after %d attempts: %w", maxAttempts, err)
 }

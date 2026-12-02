@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -43,9 +44,72 @@ func TestGetURLsFetchesEveryPage(t *testing.T) {
 	}
 }
 
+func TestGetURLsRetriesFailedPage(t *testing.T) {
+	var pageOneRequests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		if query.Get("showNumPages") == "true" {
+			_, _ = fmt.Fprint(w, `{"pages": 3, "pageSize": 1, "blocks": 3}`)
+			return
+		}
+		switch query.Get("page") {
+		case "", "0":
+			_, _ = fmt.Fprintln(w, "https://example.com/a")
+		case "1":
+			switch pageOneRequests.Add(1) {
+			case 1:
+				w.WriteHeader(http.StatusBadGateway)
+			case 2:
+				w.WriteHeader(http.StatusGatewayTimeout)
+			default:
+				_, _ = fmt.Fprintln(w, "https://example.com/b")
+			}
+		case "2":
+			_, _ = fmt.Fprintln(w, "https://example.com/c")
+		}
+	}))
+	defer server.Close()
+
+	urls, errs := getURLs(t, server)
+	if want := []string{"https://example.com/a", "https://example.com/b", "https://example.com/c"}; !slices.Equal(urls, want) {
+		t.Fatalf("urls = %v, want %v", urls, want)
+	}
+	if errs != 0 {
+		t.Fatalf("errors = %d, want 0 once the page succeeds on a retry", errs)
+	}
+	if got := pageOneRequests.Load(); got != 3 {
+		t.Fatalf("page 1 requested %d times, want 3", got)
+	}
+}
+
+func TestGetURLsRetriesFailedPageCount(t *testing.T) {
+	var numPagesRequests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		if query.Get("showNumPages") == "true" {
+			if numPagesRequests.Add(1) == 1 {
+				w.WriteHeader(http.StatusGatewayTimeout)
+				return
+			}
+			_, _ = fmt.Fprint(w, `{"pages": 1, "pageSize": 1, "blocks": 1}`)
+			return
+		}
+		_, _ = fmt.Fprintln(w, "https://example.com/a")
+	}))
+	defer server.Close()
+
+	urls, errs := getURLs(t, server)
+	if want := []string{"https://example.com/a"}; !slices.Equal(urls, want) {
+		t.Fatalf("urls = %v, want %v", urls, want)
+	}
+	if errs != 0 {
+		t.Fatalf("errors = %d, want 0 once the page count succeeds on a retry", errs)
+	}
+}
+
 func getURLs(t *testing.T, server *httptest.Server) (urls []string, errs int) {
 	t.Helper()
-	src := &Source{}
+	src := &Source{retryDelay: time.Millisecond}
 	ctx := context.WithValue(context.Background(), session.CtxSourceArg, src.Name())
 	limiter, err := ratelimit.NewMultiLimiter(ctx, &ratelimit.Options{
 		Key:         src.Name(),
