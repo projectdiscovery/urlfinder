@@ -35,6 +35,8 @@ func TestRegexUrlExtractorExtract(t *testing.T) {
 		{"other domain with query in path", "https://evil.com/example.com", nil},
 		{"other domain with query in query string", "https://evil.com/?u=example.com", nil},
 		{"userinfo hides another host", "https://example.com@evil.com/x", nil},
+		{"backslash hides another host", `https://evil.com\@example.com/x`, nil},
+		{"backslash in password hides another host", `https://user:pw\@example.com/x`, nil},
 		{"port is not a number", "https://example.com:abc/x", nil},
 		{"other tld", "https://example.com.au/x", nil},
 		{"other scheme", "ftp://example.com/x", nil},
