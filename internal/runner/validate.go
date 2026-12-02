@@ -30,6 +30,20 @@ func (options *Options) validateOptions() error {
 	if options.Timeout == 0 {
 		return errors.New("timeout cannot be zero")
 	}
+	if options.Timeout < 0 {
+		return errors.New("timeout cannot be negative")
+	}
+
+	// a zero or negative max-time expires the enumeration before any source
+	// starts, so every run would return no urls
+	if options.MaxEnumerationTime <= 0 {
+		return errors.New("max-time must be at least 1 minute")
+	}
+
+	// 0 means no limit, a negative value would wrap to a huge unsigned rate
+	if options.RateLimit < 0 {
+		return errors.New("rate-limit cannot be negative")
+	}
 
 	if options.Match != nil {
 		options.matchRegexes = make([]*regexp.Regexp, len(options.Match))

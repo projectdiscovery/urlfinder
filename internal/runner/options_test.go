@@ -29,6 +29,10 @@ func TestParseOptionsExitCode(t *testing.T) {
 		{name: "invalid match regex", args: "-d example.invalid -m=[", code: 1},
 		{name: "invalid filter regex", args: "-d example.invalid -f=[", code: 1},
 		{name: "zero timeout", args: "-d example.invalid -timeout=0", code: 1},
+		{name: "negative timeout", args: "-d example.invalid -timeout=-1", code: 1},
+		{name: "zero max-time", args: "-d example.invalid -max-time=0", code: 1},
+		{name: "negative max-time", args: "-d example.invalid -max-time=-5", code: 1},
+		{name: "negative rate limit", args: "-d example.invalid -rl=-1", code: 1},
 		{name: "verbose and silent", args: "-d example.invalid -v -silent", code: 1},
 		{name: "unknown rate limit source", args: "-d example.invalid -rls unknown=1/s", code: 1},
 		{name: "version", args: "-version", code: 0},
@@ -55,5 +59,27 @@ func TestParseOptionsExitCode(t *testing.T) {
 			}
 			assert.Equal(t, tt.code, code, "output: %s", output)
 		})
+	}
+}
+
+func TestValidateOptionsNumericFlags(t *testing.T) {
+	valid := func() *Options {
+		return &Options{URLs: []string{"example.com"}, Timeout: 30, MaxEnumerationTime: 10}
+	}
+	require.NoError(t, valid().validateOptions())
+
+	noLimit := valid()
+	noLimit.RateLimit = 0 // 0 stays "no limit"
+	require.NoError(t, noLimit.validateOptions())
+
+	for name, mutate := range map[string]func(*Options){
+		"zero max-time":      func(o *Options) { o.MaxEnumerationTime = 0 },
+		"negative max-time":  func(o *Options) { o.MaxEnumerationTime = -5 },
+		"negative timeout":   func(o *Options) { o.Timeout = -1 },
+		"negative ratelimit": func(o *Options) { o.RateLimit = -1 },
+	} {
+		options := valid()
+		mutate(options)
+		require.Error(t, options.validateOptions(), name)
 	}
 }
