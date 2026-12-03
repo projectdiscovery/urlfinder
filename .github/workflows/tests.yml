@@ -1,10 +1,18 @@
-name: 🔨 Build Test
+name: 🔨 Tests
 
 on:
   pull_request:
     paths:
       - '**.go'
       - '**.mod'
+      - '.github/workflows/tests.yml'
+  push:
+    branches:
+      - dev
+    paths:
+      - '**.go'
+      - '**.mod'
+      - '.github/workflows/tests.yml'
   workflow_dispatch:
     inputs:
       short:
@@ -14,8 +22,16 @@ on:
         default: false
 
 jobs:  
+  lint:
+    name: Lint Test
+    uses: projectdiscovery/workflows/.github/workflows/golangci-lint.yaml@v1
+    permissions:
+      contents: read
+      pull-requests: read
+
   build:
     name: Test Builds
+    needs: [lint]
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
