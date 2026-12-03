@@ -107,6 +107,25 @@ func TestGetURLsRetriesFailedPageCount(t *testing.T) {
 	}
 }
 
+func TestGetURLsKeepsURLsAsArchived(t *testing.T) {
+	archived := []string{"https://example.com/a?q=a+b&next=%2Fx%26y%3D1", "https://example.com/100%"}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("showNumPages") == "true" {
+			_, _ = fmt.Fprint(w, `{"pages": 1, "pageSize": 1, "blocks": 1}`)
+			return
+		}
+		for _, u := range archived {
+			_, _ = fmt.Fprintln(w, u)
+		}
+	}))
+	defer server.Close()
+
+	urls, _ := getURLs(t, server)
+	if !slices.Equal(urls, archived) {
+		t.Fatalf("urls = %q, want %q", urls, archived)
+	}
+}
+
 func getURLs(t *testing.T, server *httptest.Server) (urls []string, errs int) {
 	t.Helper()
 	src := &Source{retryDelay: time.Millisecond}

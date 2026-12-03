@@ -161,8 +161,7 @@ func fetchPage(ctx context.Context, sess *session.Session, pageURL string) ([]st
 		if len(row) == 0 {
 			continue
 		}
-		line, _ := url.QueryUnescape(row[0])
-		lines = append(lines, line)
+		lines = append(lines, row[0])
 	}
 	return lines, nextKey, nil
 }

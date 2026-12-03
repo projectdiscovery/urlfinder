@@ -189,3 +189,14 @@ func cdxPage(resumeKey string, urls ...string) string {
 	body, _ := json.Marshal(rows)
 	return string(body)
 }
+
+func TestRunKeepsURLsAsArchived(t *testing.T) {
+	archived := []string{"https://example.com/a?q=a+b&next=%2Fx%26y%3D1", "https://example.com/100%"}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, cdxPage("", archived...))
+	}))
+	defer server.Close()
+
+	urls, _ := run(t, server)
+	assertURLs(t, urls, archived...)
+}
