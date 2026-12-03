@@ -203,7 +203,6 @@ func (s *Source) getPage(ctx context.Context, currentSearchURL string, sess *ses
 		if line == "" {
 			continue
 		}
-		line, _ = url.QueryUnescape(line)
 		for _, extractedURL := range sess.Extractor.Extract(line) {
 			if extractedURL != "" {
 				results <- source.Result{Source: s.Name(), Value: extractedURL, Reference: currentSearchURL}
