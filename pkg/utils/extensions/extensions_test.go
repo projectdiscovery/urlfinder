@@ -100,9 +100,15 @@ func TestValidatePath(t *testing.T) {
 			t.Error("Expected .html to be allowed with default filter")
 		}
 
-		// Should block .pdf (in default filter)
-		if validator.ValidatePath("https://example.com/document.pdf") {
-			t.Error("Expected .pdf to be blocked by default filter")
+		for _, path := range []string{"/logo.png", "/intro.mp4", "/font.woff2"} {
+			if validator.ValidatePath("https://example.com" + path) {
+				t.Errorf("Expected %s to be blocked by default filter", path)
+			}
+		}
+		for _, path := range []string{"/backup.zip", "/report.pdf", "/app.js.map", "/notes.txt", "/dump.tar.gz"} {
+			if !validator.ValidatePath("https://example.com" + path) {
+				t.Errorf("Expected %s to pass the default filter", path)
+			}
 		}
 	})
 
@@ -160,24 +166,6 @@ func TestNormalizeExtension(t *testing.T) {
 				t.Errorf("normalizeExtension(%q) = %q, expected %q", tt.input, result, tt.expected)
 			}
 		})
-	}
-}
-
-func TestDefaultExtFilter(t *testing.T) {
-	// Test that default filter contains expected extensions
-	expectedExtensions := []string{".pdf", ".jpg", ".zip", ".exe", ".dll"}
-
-	for _, ext := range expectedExtensions {
-		found := false
-		for _, defaultExt := range defaultExtFilter {
-			if defaultExt == ext {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("Expected extension %q not found in default filter", ext)
-		}
 	}
 }
 

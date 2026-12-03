@@ -8,8 +8,17 @@ import (
 	urlutil "github.com/projectdiscovery/utils/url"
 )
 
-// defaultExtFilter is the default list of extensions to be denied
-var defaultExtFilter = []string{".3g2", ".3gp", ".7z", ".apk", ".arj", ".avi", ".axd", ".bmp", ".csv", ".deb", ".dll", ".doc", ".drv", ".eot", ".exe", ".flv", ".gif", ".gifv", ".gz", ".h264", ".ico", ".iso", ".jar", ".jpeg", ".jpg", ".lock", ".m4a", ".m4v", ".map", ".mkv", ".mov", ".mp3", ".mp4", ".mpeg", ".mpg", ".msi", ".ogg", ".ogm", ".ogv", ".otf", ".pdf", ".pkg", ".png", ".ppt", ".psd", ".rar", ".rm", ".rpm", ".svg", ".swf", ".sys", ".tar.gz", ".tar", ".tif", ".tiff", ".ttf", ".txt", ".vob", ".wav", ".webm", ".webp", ".wmv", ".woff", ".woff2", ".xcf", ".xls", ".xlsx", ".zip"}
+// defaultExtFilter denies only media and fonts. Archives, documents, source maps
+// and text files stay in the output: a passive finder never fetches them, and
+// they are often the findings that matter.
+var defaultExtFilter = []string{
+	// images
+	".bmp", ".gif", ".gifv", ".ico", ".jpeg", ".jpg", ".png", ".psd", ".svg", ".tif", ".tiff", ".webp", ".xcf",
+	// audio and video
+	".3g2", ".3gp", ".avi", ".flv", ".h264", ".m4a", ".m4v", ".mkv", ".mov", ".mp3", ".mp4", ".mpeg", ".mpg", ".ogg", ".ogm", ".ogv", ".rm", ".vob", ".wav", ".webm", ".wmv",
+	// fonts
+	".eot", ".otf", ".ttf", ".woff", ".woff2",
+}
 
 // Validator is a validator for file extension
 type Validator struct {
