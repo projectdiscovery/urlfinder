@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -126,7 +127,72 @@ func TestGetURLsKeepsURLsAsArchived(t *testing.T) {
 	}
 }
 
+func TestGetURLsSendsDateRange(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		if query.Get("from") != "2023" || query.Get("to") != "202406" {
+			t.Errorf("from, to = %q, %q, want 2023, 202406", query.Get("from"), query.Get("to"))
+		}
+		if query.Get("showNumPages") == "true" {
+			_, _ = fmt.Fprint(w, `{"pages": 1, "pageSize": 1, "blocks": 1}`)
+			return
+		}
+		_, _ = fmt.Fprintln(w, "https://example.com/a")
+	}))
+	defer server.Close()
+
+	urls, _ := getURLsWithDateRange(t, server, session.DateRange{From: "2023", To: "202406"})
+	if want := []string{"https://example.com/a"}; !slices.Equal(urls, want) {
+		t.Fatalf("urls = %v, want %v", urls, want)
+	}
+}
+
+func TestSearchYears(t *testing.T) {
+	current := strconv.Itoa(year)
+	tests := []struct {
+		dateRange session.DateRange
+		want      []string
+	}{
+		{session.DateRange{}, []string{current, strconv.Itoa(year - 1), strconv.Itoa(year - 2), strconv.Itoa(year - 3), strconv.Itoa(year - 4)}},
+		{session.DateRange{From: "2019", To: "202103"}, []string{"2021", "2020", "2019"}},
+		{session.DateRange{To: "2015"}, []string{"2015", "2014", "2013", "2012", "2011"}},
+		{session.DateRange{From: current + "0101"}, []string{current}},
+	}
+	for _, tt := range tests {
+		if got := searchYears(tt.dateRange); !slices.Equal(got, tt.want) {
+			t.Errorf("searchYears(%+v) = %v, want %v", tt.dateRange, got, tt.want)
+		}
+	}
+}
+
+func TestIndexOverlaps(t *testing.T) {
+	index := indexResponse{From: "2024-05-17T00:00:00", To: "2024-05-31T12:00:00"}
+	tests := []struct {
+		dateRange session.DateRange
+		want      bool
+	}{
+		{session.DateRange{}, true},
+		{session.DateRange{From: "202405", To: "202405"}, true},
+		{session.DateRange{From: "20240531"}, true},
+		{session.DateRange{To: "20240516"}, false},
+		{session.DateRange{From: "202406"}, false},
+	}
+	for _, tt := range tests {
+		if got := index.overlaps(tt.dateRange); got != tt.want {
+			t.Errorf("overlaps(%+v) = %v, want %v", tt.dateRange, got, tt.want)
+		}
+	}
+	if (indexResponse{}).overlaps(session.DateRange{From: "2024"}) {
+		t.Error("an index without crawl dates overlaps a date range")
+	}
+}
+
 func getURLs(t *testing.T, server *httptest.Server) (urls []string, errs int) {
+	t.Helper()
+	return getURLsWithDateRange(t, server, session.DateRange{})
+}
+
+func getURLsWithDateRange(t *testing.T, server *httptest.Server, dateRange session.DateRange) (urls []string, errs int) {
 	t.Helper()
 	src := &Source{retryDelay: time.Millisecond}
 	ctx := context.WithValue(context.Background(), session.CtxSourceArg, src.Name())
@@ -144,7 +210,7 @@ func getURLs(t *testing.T, server *httptest.Server) (urls []string, errs int) {
 	if err != nil {
 		t.Fatalf("failed to create a URL extractor: %v", err)
 	}
-	sess := &session.Session{Client: server.Client(), Extractor: urlExtractor, MultiRateLimiter: limiter}
+	sess := &session.Session{Client: server.Client(), Extractor: urlExtractor, MultiRateLimiter: limiter, DateRange: dateRange}
 
 	results := make(chan source.Result)
 	go func() {

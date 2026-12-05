@@ -66,6 +66,8 @@ type Options struct {
 	ExtensionsFilter   goflags.StringSlice
 	NoDefaultExtFilter bool
 	extensionValidator *extensions.Validator
+	From               string           // From limits results to captures on or after this YYYY[MM[DD]] date
+	To                 string           // To limits results to captures on or before this YYYY[MM[DD]] date
 	ResultCallback     OnResultCallback // OnResult callback
 	DisableUpdateCheck bool             // DisableUpdateCheck disable update checking
 }
@@ -107,6 +109,8 @@ func ParseOptions() *Options {
 		flagSet.StringSliceVarP(&options.ExtensionsMatch, "extension-match", "em", nil, "match output for given extension (eg, -em php,html,js)", goflags.CommaSeparatedStringSliceOptions),
 		flagSet.StringSliceVarP(&options.ExtensionsFilter, "extension-filter", "ef", nil, "filter output for given extension (eg, -ef png,css)", goflags.CommaSeparatedStringSliceOptions),
 		flagSet.BoolVarP(&options.NoDefaultExtFilter, "no-default-ext-filter", "ndef", false, "remove default extensions from the filter list"),
+		flagSet.StringVar(&options.From, "from", "", "only urls captured on or after this date (YYYY, YYYYMM or YYYYMMDD)"),
+		flagSet.StringVar(&options.To, "to", "", "only urls captured on or before this date (YYYY, YYYYMM or YYYYMMDD)"),
 	)
 
 	flagSet.CreateGroup("rate-limit", "Rate-limit",

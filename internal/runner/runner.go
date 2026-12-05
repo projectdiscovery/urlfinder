@@ -74,6 +74,9 @@ func NewRunner(options *Options) (*Runner, error) {
 
 func (r *Runner) initializeAgent() {
 	r.agent = agent.New(r.options.Sources, r.options.ExcludeSources, r.options.All)
+	if r.options.dateRange().IsSet() {
+		r.agent.KeepDateRangeSources()
+	}
 
 }
 

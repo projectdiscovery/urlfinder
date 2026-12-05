@@ -84,7 +84,26 @@ func TestRunReportsPageThatKeepsFailing(t *testing.T) {
 	}
 }
 
+func TestRunSendsDateRange(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		if query.Get("from") != "2023" || query.Get("to") != "202406" {
+			t.Errorf("from, to = %q, %q, want 2023, 202406", query.Get("from"), query.Get("to"))
+		}
+		_, _ = fmt.Fprint(w, cdxPage("", "https://example.com/a"))
+	}))
+	defer server.Close()
+
+	urls, _ := runWithDateRange(t, server, session.DateRange{From: "2023", To: "202406"})
+	assertURLs(t, urls, "https://example.com/a")
+}
+
 func run(t *testing.T, server *httptest.Server) (urls []string, errs int) {
+	t.Helper()
+	return runWithDateRange(t, server, session.DateRange{})
+}
+
+func runWithDateRange(t *testing.T, server *httptest.Server, dateRange session.DateRange) (urls []string, errs int) {
 	t.Helper()
 	src := &Source{baseURL: server.URL, retryDelay: time.Millisecond}
 	ctx := context.WithValue(context.Background(), session.CtxSourceArg, src.Name())
@@ -102,7 +121,7 @@ func run(t *testing.T, server *httptest.Server) (urls []string, errs int) {
 	if err != nil {
 		t.Fatalf("failed to create a URL extractor: %v", err)
 	}
-	sess := &session.Session{Client: server.Client(), Extractor: urlExtractor, MultiRateLimiter: limiter}
+	sess := &session.Session{Client: server.Client(), Extractor: urlExtractor, MultiRateLimiter: limiter, DateRange: dateRange}
 
 	for result := range src.Run(ctx, "example.com", sess) {
 		switch result.Type {

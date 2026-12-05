@@ -45,7 +45,7 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 
 		var resumeKey string
 		for {
-			pageURL := s.pageURL(rootUrl, resumeKey)
+			pageURL := s.pageURL(rootUrl, resumeKey, sess.DateRange)
 			lines, nextKey, err := s.fetchPageWithRetry(ctx, sess, pageURL)
 			if err != nil {
 				results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
@@ -80,7 +80,7 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 	return results
 }
 
-func (s *Source) pageURL(rootUrl, resumeKey string) string {
+func (s *Source) pageURL(rootUrl, resumeKey string, dateRange session.DateRange) string {
 	baseURL := defaultBaseURL
 	if s.baseURL != "" {
 		baseURL = s.baseURL
@@ -94,6 +94,12 @@ func (s *Source) pageURL(rootUrl, resumeKey string) string {
 	query.Set("showResumeKey", "true")
 	if resumeKey != "" {
 		query.Set("resumeKey", resumeKey)
+	}
+	if dateRange.From != "" {
+		query.Set("from", dateRange.From)
+	}
+	if dateRange.To != "" {
+		query.Set("to", dateRange.To)
 	}
 	return baseURL + "/cdx/search/cdx?" + query.Encode()
 }
@@ -181,6 +187,8 @@ func (s *Source) KeyRequirement() source.KeyRequirement {
 func (s *Source) NeedsKey() bool {
 	return s.KeyRequirement() == source.RequiredKey
 }
+
+func (s *Source) SupportsDateRange() {}
 
 func (s *Source) AddApiKeys(_ []string) {
 	// no key needed

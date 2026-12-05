@@ -77,12 +77,37 @@ func TestEnumerateDoesNotReportParentCancellation(t *testing.T) {
 	}
 }
 
-type fakeSource struct {
-	name  string
-	block bool
+func TestKeepDateRangeSources(t *testing.T) {
+	a := &Agent{sources: []source.Source{&fakeSource{name: "undated"}, &fakeDatedSource{fakeSource{name: "dated"}}}}
+	a.KeepDateRangeSources()
+	if len(a.sources) != 1 || a.sources[0].Name() != "dated" {
+		t.Fatalf("sources = %v, want only dated", a.sources)
+	}
 }
 
-func (s *fakeSource) Run(ctx context.Context, _ string, _ *session.Session) <-chan source.Result {
+func TestEnumerateSetsDateRange(t *testing.T) {
+	src := &fakeSource{name: "dated"}
+	a := &Agent{sources: []source.Source{src}}
+	want := session.DateRange{From: "2023", To: "2024"}
+	for range a.EnumerateUrlsWithCtx(context.Background(), "example.com", "", 0, 5, time.Minute, WithDateRange(want)) {
+	}
+	if src.dateRange != want {
+		t.Fatalf("session date range = %+v, want %+v", src.dateRange, want)
+	}
+}
+
+type fakeDatedSource struct{ fakeSource }
+
+func (s *fakeDatedSource) SupportsDateRange() {}
+
+type fakeSource struct {
+	name      string
+	block     bool
+	dateRange session.DateRange
+}
+
+func (s *fakeSource) Run(ctx context.Context, _ string, sess *session.Session) <-chan source.Result {
+	s.dateRange = sess.DateRange
 	results := make(chan source.Result)
 	go func() {
 		defer close(results)

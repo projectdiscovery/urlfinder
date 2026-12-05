@@ -27,6 +27,8 @@ type Session struct {
 	// Client is the current http client
 	Client           *http.Client
 	MultiRateLimiter *ratelimit.MultiLimiter
+	// DateRange is honored only by sources that implement source.DateRangeSource
+	DateRange DateRange
 }
 
 // BasicAuth request's Authorization header

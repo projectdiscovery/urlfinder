@@ -78,6 +78,21 @@ func New(sourceNames, excludedSourceNames []string, useAllSources bool) *Agent {
 	return agent
 }
 
+// KeepDateRangeSources drops the sources that cannot limit results to a date
+// range, so a ranged run never mixes in URLs from any time.
+func (a *Agent) KeepDateRangeSources() {
+	a.sources = slices.DeleteFunc(a.sources, func(src source.Source) bool {
+		if _, ok := src.(source.DateRangeSource); ok {
+			return false
+		}
+		gologger.Warning().Msgf("Skipping %s: it cannot filter by -from/-to", src.Name())
+		return true
+	})
+	if len(a.sources) == 0 {
+		gologger.Fatal().Msg("No selected source can filter by -from/-to")
+	}
+}
+
 // ContainsAny checks if any of the elements in s2 are in s1
 func ContainsAny[T comparable](s1, s2 []T) bool {
 	for _, a := range s2 {
@@ -92,6 +107,7 @@ type CustomRateLimit struct {
 
 type EnumerationOptions struct {
 	customRateLimiter *CustomRateLimit
+	dateRange         session.DateRange
 }
 
 type EnumerateOption func(opts *EnumerationOptions)
@@ -99,6 +115,12 @@ type EnumerateOption func(opts *EnumerationOptions)
 func WithCustomRateLimit(crl *CustomRateLimit) EnumerateOption {
 	return func(opts *EnumerationOptions) {
 		opts.customRateLimiter = crl
+	}
+}
+
+func WithDateRange(dateRange session.DateRange) EnumerateOption {
+	return func(opts *EnumerationOptions) {
+		opts.dateRange = dateRange
 	}
 }
 
@@ -134,6 +156,7 @@ func (a *Agent) EnumerateUrlsWithCtx(ctx context.Context, query string, proxy st
 			return
 		}
 		defer sess.Close()
+		sess.DateRange = enumerateOptions.dateRange
 
 		ctx, cancel := context.WithTimeoutCause(ctx, maxEnumTime, ErrMaxEnumTime)
 
