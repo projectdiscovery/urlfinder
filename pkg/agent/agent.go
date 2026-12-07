@@ -141,6 +141,12 @@ func (a *Agent) EnumerateUrlsWithCtx(ctx context.Context, query string, proxy st
 			enumerateOption(&enumerateOptions)
 		}
 
+		// sources slice the bounds, so an unvalidated range from a library caller would panic
+		if err := enumerateOptions.dateRange.Validate(); err != nil {
+			results <- source.Result{Type: source.Error, Error: err}
+			return
+		}
+
 		multiRateLimiter, err := a.buildMultiRateLimiter(ctx, rateLimit, enumerateOptions.customRateLimiter)
 		if err != nil {
 			results <- source.Result{

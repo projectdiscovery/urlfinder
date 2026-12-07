@@ -96,6 +96,20 @@ func TestEnumerateSetsDateRange(t *testing.T) {
 	}
 }
 
+func TestEnumerateRejectsInvalidDateRange(t *testing.T) {
+	src := &fakeSource{name: "dated"}
+	a := &Agent{sources: []source.Source{src}}
+	var errs int
+	for result := range a.EnumerateUrlsWithCtx(context.Background(), "example.com", "", 0, 5, time.Minute, WithDateRange(session.DateRange{From: "2"})) {
+		if result.Type == source.Error {
+			errs++
+		}
+	}
+	if errs != 1 || src.ran {
+		t.Fatalf("errors = %d, source ran = %v, want 1 error and no source run", errs, src.ran)
+	}
+}
+
 type fakeDatedSource struct{ fakeSource }
 
 func (s *fakeDatedSource) SupportsDateRange() {}
@@ -104,10 +118,12 @@ type fakeSource struct {
 	name      string
 	block     bool
 	dateRange session.DateRange
+	ran       bool
 }
 
 func (s *fakeSource) Run(ctx context.Context, _ string, sess *session.Session) <-chan source.Result {
 	s.dateRange = sess.DateRange
+	s.ran = true
 	results := make(chan source.Result)
 	go func() {
 		defer close(results)
