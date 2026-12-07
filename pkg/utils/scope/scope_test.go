@@ -57,6 +57,27 @@ func TestManagerValidate(t *testing.T) {
 				require.Equal(t, want, validated, host)
 			}
 		})
+		t.Run("case-insensitive", func(t *testing.T) {
+			for _, field := range []string{"dn", "rdn"} {
+				manager, err := NewManager(nil, nil, field, false)
+				require.NoError(t, err, "could not create scope manager")
+
+				for _, tc := range []struct {
+					host, root string
+					want       bool
+				}{
+					{"https://WWW.EXAMPLE.COM/Path", "example.com", true},
+					{"https://www.Example.com/", "example.com", true},
+					{"https://www.example.com/", "EXAMPLE.COM", true},
+					{"https://www.other.com/", "EXAMPLE.COM", false},
+				} {
+					parsed, _ := urlutil.Parse(tc.host)
+					validated, err := manager.Validate(parsed.URL, tc.root)
+					require.NoError(t, err, "could not validate host")
+					require.Equal(t, tc.want, validated, "%s %s vs %s", field, tc.host, tc.root)
+				}
+			}
+		})
 		t.Run("localhost", func(t *testing.T) {
 			manager, err := NewManager(nil, nil, "rdn", false)
 			require.NoError(t, err, "could not create scope manager")

@@ -126,6 +126,10 @@ func (m *Manager) validateDNS(hostname, rootHostname string) (bool, error) {
 		return matched, nil
 	}
 
+	// hostnames are case-insensitive
+	hostname = strings.ToLower(hostname)
+	rootHostname = strings.ToLower(rootHostname)
+
 	rdn, dn, err := getDomainRDNandRDN(rootHostname)
 	if err != nil {
 		return false, err

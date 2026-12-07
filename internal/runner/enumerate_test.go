@@ -157,3 +157,24 @@ func TestNormalizeQueryKeepsIPv6(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeQueryIPForms(t *testing.T) {
+	for input, want := range map[string]string{
+		"2001:db8::1":                 "2001:db8::1",
+		"::1":                         "::1",
+		"::ffff:1.2.3.4":              "::ffff:1.2.3.4",
+		"fe80::1%eth0":                "fe80::1%eth0",
+		"[2001:db8::1]":               "2001:db8::1",
+		"[2001:db8::1]:443":           "2001:db8::1",
+		"[::1]:80":                    "::1",
+		"https://[2001:db8::1]:443/x": "2001:db8::1",
+		"[fe80::1%25eth0]:80":         "fe80::1%eth0",
+		"1.2.3.4":                     "1.2.3.4",
+		"1.2.3.4:8080":                "1.2.3.4",
+		"http://1.2.3.4:80/a":         "1.2.3.4",
+	} {
+		if got := normalizeQuery(input); got != want {
+			t.Errorf("normalizeQuery(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
