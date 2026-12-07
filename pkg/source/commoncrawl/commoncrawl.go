@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	indexURL     = "https://index.commoncrawl.org/collinfo.json"
 	maxYearsBack = 5
+
+	collectionTimeLayout = "2006-01-02T15:04:05"
 
 	// cdx lines can exceed bufio.Scanner's 64KB default, which silently truncates results
 	initialScanBuffer = 64 * 1024
@@ -30,13 +31,30 @@ const (
 	defaultRetryDelay = 5 * time.Second
 )
 
-var year = time.Now().Year()
+var (
+	// indexURL and year are variables so tests can point Run at a local server
+	// and fix the current year.
+	indexURL = "https://index.commoncrawl.org/collinfo.json"
+	year     = time.Now().Year()
+)
 
 var headers = map[string]string{"Host": "index.commoncrawl.org"}
 
 type indexResponse struct {
 	ID     string `json:"id"`
 	APIURL string `json:"cdx-api"`
+	From   string `json:"from"`
+	To     string `json:"to"`
+}
+
+// overlaps reports whether the collection was crawled within the date range
+func (index indexResponse) overlaps(dateRange session.DateRange) bool {
+	if !dateRange.IsSet() {
+		return true
+	}
+	from, fromErr := time.Parse(collectionTimeLayout, index.From)
+	to, toErr := time.Parse(collectionTimeLayout, index.To)
+	return fromErr == nil && toErr == nil && dateRange.Overlaps(from, to)
 }
 
 type Source struct {
@@ -75,15 +93,12 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 		}
 		_ = resp.Body.Close()
 
-		years := make([]string, 0)
-		for i := 0; i < maxYearsBack; i++ {
-			years = append(years, strconv.Itoa(year-i))
-		}
+		years := searchYears(sess.DateRange)
 
 		searchIndexes := make(map[string]string)
 		for _, year := range years {
 			for _, index := range indexes {
-				if strings.Contains(index.ID, year) {
+				if strings.Contains(index.ID, year) && index.overlaps(sess.DateRange) {
 					if _, ok := searchIndexes[year]; !ok {
 						searchIndexes[year] = index.APIURL
 						break
@@ -108,6 +123,31 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 	return results
 }
 
+// searchYears lists the years to search, newest first: the last maxYearsBack
+// years up to the end of the date range, or every year back to its start when
+// -from is set.
+func searchYears(dateRange session.DateRange) []string {
+	endYear := year
+	if dateRange.To != "" {
+		endYear = min(endYear, yearOf(dateRange.To))
+	}
+	startYear := endYear - maxYearsBack + 1
+	if dateRange.From != "" {
+		startYear = yearOf(dateRange.From)
+	}
+	years := make([]string, 0, max(endYear-startYear+1, 0))
+	for y := endYear; y >= startYear; y-- {
+		years = append(years, strconv.Itoa(y))
+	}
+	return years
+}
+
+// yearOf returns the year of a validated YYYY[MM[DD]] prefix
+func yearOf(datePrefix string) int {
+	y, _ := strconv.Atoi(datePrefix[:4])
+	return y
+}
+
 func (s *Source) Name() string {
 	return "commoncrawl"
 }
@@ -123,6 +163,8 @@ func (s *Source) KeyRequirement() source.KeyRequirement {
 func (s *Source) NeedsKey() bool {
 	return s.KeyRequirement() == source.RequiredKey
 }
+
+func (s *Source) SupportsDateRange() {}
 
 func (s *Source) AddApiKeys(_ []string) {
 	// no key needed
@@ -145,6 +187,13 @@ func (s *Source) getURLs(ctx context.Context, searchURL, rootURL string, sess *s
 	}
 	q := u.Query()
 	q.Set("url", "*."+rootURL)
+	// a collection can straddle a bound of the range, so trim its captures too
+	if from := sess.DateRange.From; from != "" {
+		q.Set("from", from)
+	}
+	if to := sess.DateRange.To; to != "" {
+		q.Set("to", to)
+	}
 
 	// the index server returns only the first page unless one is requested
 	pages, err := s.numPages(ctx, u, q, sess)

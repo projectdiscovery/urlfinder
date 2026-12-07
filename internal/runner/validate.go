@@ -10,6 +10,7 @@ import (
 	"github.com/projectdiscovery/gologger/formatter"
 	"github.com/projectdiscovery/gologger/levels"
 	"github.com/projectdiscovery/urlfinder/pkg/agent"
+	"github.com/projectdiscovery/urlfinder/pkg/session"
 	mapsutil "github.com/projectdiscovery/utils/maps"
 	sliceutil "github.com/projectdiscovery/utils/slice"
 )
@@ -64,6 +65,10 @@ func (options *Options) validateOptions() error {
 		}
 	}
 
+	if err := options.dateRange().Validate(); err != nil {
+		return err
+	}
+
 	sources := mapsutil.GetKeys(agent.AllSources)
 	for source := range options.RateLimits.AsMap() {
 		if !sliceutil.Contains(sources, source) {
@@ -72,6 +77,10 @@ func (options *Options) validateOptions() error {
 	}
 	return nil
 }
+func (options *Options) dateRange() session.DateRange {
+	return session.DateRange{From: options.From, To: options.To}
+}
+
 func stripRegexString(val string) string {
 	val = strings.ReplaceAll(val, ".", "\\.")
 	val = strings.ReplaceAll(val, "*", ".*")

@@ -79,6 +79,8 @@ SCOPE:
 FILTER:
    -m, -match string[]       URLs or list to match (file or comma-separated)
    -f, -filter string[]      URLs or list to filter (file or comma-separated)
+   -from string              only URLs captured on or after this date (YYYY, YYYYMM or YYYYMMDD)
+   -to string                only URLs captured on or before this date (YYYY, YYYYMM or YYYYMMDD)
 
 RATE-LIMIT:
    -rl, -rate-limit int      max HTTP requests per second (global)

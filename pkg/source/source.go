@@ -42,3 +42,11 @@ type Source interface {
 	// Statistics returns the scrapping statistics for the source
 	Statistics() Statistics
 }
+
+// DateRangeSource is a source that limits its results to session.DateRange.
+// Sources without it are skipped when a date range is set, since they cannot
+// tell when a URL was seen.
+type DateRangeSource interface {
+	Source
+	SupportsDateRange()
+}
