@@ -12,7 +12,7 @@ require (
 	github.com/projectdiscovery/goflags v0.2.3
 	github.com/projectdiscovery/gologger v1.1.77
 	github.com/projectdiscovery/ratelimit v0.1.1
-	github.com/projectdiscovery/utils v0.11.16
+	github.com/projectdiscovery/utils v0.11.17
 	github.com/rs/xid v1.6.0
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/net v0.60.0
