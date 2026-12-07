@@ -149,3 +149,11 @@ func TestEnumerateSingleQueryNormalizesHostForm(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeQueryKeepsIPv6(t *testing.T) {
+	for _, input := range []string{"2001:db8::1", "::1"} {
+		if got := normalizeQuery(input); got != input {
+			t.Errorf("normalizeQuery(%q) = %q", input, got)
+		}
+	}
+}
