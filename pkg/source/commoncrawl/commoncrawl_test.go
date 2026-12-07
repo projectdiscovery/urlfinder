@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strconv"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -187,12 +189,194 @@ func TestIndexOverlaps(t *testing.T) {
 	}
 }
 
+// TestIndexOverlapsBoundaries pins how a collection's crawl dates meet the
+// edges of a range: the range bounds are inclusive, and a missing or invalid
+// bound never matches.
+func TestIndexOverlapsBoundaries(t *testing.T) {
+	index := indexResponse{From: "2024-05-17T00:00:00", To: "2024-05-31T12:00:00"}
+	tests := []struct {
+		name      string
+		index     indexResponse
+		dateRange session.DateRange
+		want      bool
+	}{
+		{"range inside the crawl", index, session.DateRange{From: "20240520", To: "20240522"}, true},
+		{"range contains the crawl", index, session.DateRange{From: "2024", To: "2024"}, true},
+		{"range starts inside the crawl", index, session.DateRange{From: "20240525"}, true},
+		{"range ends inside the crawl", index, session.DateRange{To: "20240520"}, true},
+		{"range ends on the first crawl day", index, session.DateRange{To: "20240517"}, true},
+		{"range ends the day before the crawl", index, session.DateRange{To: "20240516"}, false},
+		{"range starts on the last crawl day", index, session.DateRange{From: "20240531"}, true},
+		{"range starts the day after the crawl", index, session.DateRange{From: "20240601"}, false},
+		{"range starts in the month after", index, session.DateRange{From: "202406"}, false},
+		{"range ends in the month before", index, session.DateRange{To: "202404"}, false},
+		{"range ends in the year before", index, session.DateRange{To: "2023"}, false},
+		{"range starts in the year after", index, session.DateRange{From: "2025"}, false},
+		{"crawl ends at the start of the range", indexResponse{From: "2024-05-01T00:00:00", To: "2024-05-31T00:00:00"}, session.DateRange{From: "20240531"}, true},
+		{"crawl starts at the end of the range", indexResponse{From: "2024-06-01T00:00:00", To: "2024-06-10T00:00:00"}, session.DateRange{To: "20240531"}, false},
+		{"no range", index, session.DateRange{}, true},
+		{"no range and no crawl dates", indexResponse{}, session.DateRange{}, true},
+		{"no crawl dates", indexResponse{}, session.DateRange{To: "2024"}, false},
+		{"crawl dates are not parseable", indexResponse{From: "2024-05-17", To: "2024-05-31"}, session.DateRange{To: "2024"}, false},
+		{"only the start is parseable", indexResponse{From: "2024-05-17T00:00:00"}, session.DateRange{To: "2024"}, false},
+		{"from has a bad length", index, session.DateRange{From: "2"}, false},
+		{"from is not a date", index, session.DateRange{From: "abcd"}, false},
+		{"from is not a month", index, session.DateRange{From: "202413"}, false},
+		{"to is not a day", index, session.DateRange{To: "20240230"}, false},
+		{"to has a bad length", index, session.DateRange{To: "2024-05"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.index.overlaps(tt.dateRange); got != tt.want {
+				t.Errorf("overlaps(%+v) = %v, want %v", tt.dateRange, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestRunQueriesOnlyIndexesOverlappingDateRange runs the source against a fake
+// collinfo.json and records which collections it queries.
+func TestRunQueriesOnlyIndexesOverlappingDateRange(t *testing.T) {
+	oldIndexURL, oldYear := indexURL, year
+	year = 2024
+	t.Cleanup(func() { indexURL, year = oldIndexURL, oldYear })
+
+	collections := []struct{ id, from, to string }{
+		{"CC-MAIN-2024-30", "2024-07-12T00:00:00", "2024-07-26T00:00:00"},
+		{"CC-MAIN-2024-22", "2024-05-17T00:00:00", "2024-05-31T12:00:00"},
+		{"CC-MAIN-2023-50", "2023-11-28T00:00:00", "2023-12-12T00:00:00"},
+		{"CC-MAIN-2022-40", "2022-09-24T00:00:00", "2022-10-08T00:00:00"},
+		{"CC-MAIN-2021-43", "2021-10-15T00:00:00", "2021-10-28T00:00:00"},
+		{"CC-MAIN-2020-45", "2020-10-19T00:00:00", "2020-11-01T00:00:00"},
+	}
+	tests := []struct {
+		name      string
+		dateRange session.DateRange
+		want      []string
+	}{
+		{
+			name: "no range queries the newest collection of each of the last five years",
+			want: []string{"CC-MAIN-2024-30", "CC-MAIN-2023-50", "CC-MAIN-2022-40", "CC-MAIN-2021-43", "CC-MAIN-2020-45"},
+		},
+		{
+			name:      "collection fully inside the range",
+			dateRange: session.DateRange{From: "20231201", To: "20231231"},
+			want:      []string{"CC-MAIN-2023-50"},
+		},
+		{
+			name:      "range inside one collection",
+			dateRange: session.DateRange{From: "20240520", To: "20240522"},
+			want:      []string{"CC-MAIN-2024-22"},
+		},
+		{
+			name:      "newer collection outside the range is skipped for an older one in the same year",
+			dateRange: session.DateRange{From: "202405", To: "202405"},
+			want:      []string{"CC-MAIN-2024-22"},
+		},
+		{
+			name:      "collection straddling the start of the range",
+			dateRange: session.DateRange{From: "20231205", To: "2024"},
+			want:      []string{"CC-MAIN-2024-30", "CC-MAIN-2023-50"},
+		},
+		{
+			name:      "collection straddling the end of the range",
+			dateRange: session.DateRange{From: "2022", To: "20231130"},
+			want:      []string{"CC-MAIN-2023-50", "CC-MAIN-2022-40"},
+		},
+		{
+			name:      "collections fully outside the range",
+			dateRange: session.DateRange{From: "20230101", To: "20230630"},
+			want:      nil,
+		},
+		{
+			name:      "range ends the day before a collection starts",
+			dateRange: session.DateRange{From: "2022", To: "20220923"},
+			want:      nil,
+		},
+		{
+			name:      "range ends on the first day of a collection",
+			dateRange: session.DateRange{From: "2022", To: "20220924"},
+			want:      []string{"CC-MAIN-2022-40"},
+		},
+		{
+			name:      "range starts on the last day of a collection",
+			dateRange: session.DateRange{From: "20221008", To: "2022"},
+			want:      []string{"CC-MAIN-2022-40"},
+		},
+		{
+			name:      "range starts the day after a collection ends",
+			dateRange: session.DateRange{From: "20221009", To: "2022"},
+			want:      nil,
+		},
+		{
+			name:      "from alone reaches back past five years",
+			dateRange: session.DateRange{From: "2020"},
+			want:      []string{"CC-MAIN-2024-30", "CC-MAIN-2023-50", "CC-MAIN-2022-40", "CC-MAIN-2021-43", "CC-MAIN-2020-45"},
+		},
+		{
+			name:      "to alone reaches five years back from it",
+			dateRange: session.DateRange{To: "2022"},
+			want:      []string{"CC-MAIN-2022-40", "CC-MAIN-2021-43", "CC-MAIN-2020-45"},
+		},
+		{
+			name:      "invalid range with a year-sized bound matches nothing",
+			dateRange: session.DateRange{From: "abcd"},
+			want:      nil,
+		},
+		{
+			name:      "invalid range with an unparseable bound matches nothing",
+			dateRange: session.DateRange{From: "2024-05"},
+			want:      nil,
+		},
+		{
+			name:      "invalid month matches nothing",
+			dateRange: session.DateRange{From: "202413", To: "2024"},
+			want:      nil,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var queried []string
+			var server *httptest.Server
+			server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/collinfo.json" {
+					var entries []string
+					for _, c := range collections {
+						entries = append(entries, fmt.Sprintf(`{"id": %q, "cdx-api": %q, "from": %q, "to": %q}`, c.id, server.URL+"/"+c.id+"-index", c.from, c.to))
+					}
+					_, _ = fmt.Fprintf(w, "[%s]", strings.Join(entries, ","))
+					return
+				}
+				if r.URL.Query().Get("showNumPages") == "true" {
+					mu.Lock()
+					queried = append(queried, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/"), "-index"))
+					mu.Unlock()
+					_, _ = fmt.Fprint(w, `{"pages": 0}`)
+				}
+			}))
+			defer server.Close()
+			indexURL = server.URL + "/collinfo.json"
+
+			ctx, src, sess := newTestSession(t, server, tt.dateRange)
+			for result := range src.Run(ctx, "example.com", sess) {
+				if result.Type == source.Error {
+					t.Errorf("unexpected error: %v", result.Error)
+				}
+			}
+			if !slices.Equal(queried, tt.want) {
+				t.Fatalf("queried collections = %v, want %v", queried, tt.want)
+			}
+		})
+	}
+}
+
 func getURLs(t *testing.T, server *httptest.Server) (urls []string, errs int) {
 	t.Helper()
 	return getURLsWithDateRange(t, server, session.DateRange{})
 }
 
-func getURLsWithDateRange(t *testing.T, server *httptest.Server, dateRange session.DateRange) (urls []string, errs int) {
+func newTestSession(t *testing.T, server *httptest.Server, dateRange session.DateRange) (context.Context, *Source, *session.Session) {
 	t.Helper()
 	src := &Source{retryDelay: time.Millisecond}
 	ctx := context.WithValue(context.Background(), session.CtxSourceArg, src.Name())
@@ -210,7 +394,12 @@ func getURLsWithDateRange(t *testing.T, server *httptest.Server, dateRange sessi
 	if err != nil {
 		t.Fatalf("failed to create a URL extractor: %v", err)
 	}
-	sess := &session.Session{Client: server.Client(), Extractor: urlExtractor, MultiRateLimiter: limiter, DateRange: dateRange}
+	return ctx, src, &session.Session{Client: server.Client(), Extractor: urlExtractor, MultiRateLimiter: limiter, DateRange: dateRange}
+}
+
+func getURLsWithDateRange(t *testing.T, server *httptest.Server, dateRange session.DateRange) (urls []string, errs int) {
+	t.Helper()
+	ctx, src, sess := newTestSession(t, server, dateRange)
 
 	results := make(chan source.Result)
 	go func() {

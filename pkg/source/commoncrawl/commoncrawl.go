@@ -17,7 +17,6 @@ import (
 )
 
 const (
-	indexURL     = "https://index.commoncrawl.org/collinfo.json"
 	maxYearsBack = 5
 
 	collectionTimeLayout = "2006-01-02T15:04:05"
@@ -32,7 +31,12 @@ const (
 	defaultRetryDelay = 5 * time.Second
 )
 
-var year = time.Now().Year()
+var (
+	// indexURL and year are variables so tests can point Run at a local server
+	// and fix the current year.
+	indexURL = "https://index.commoncrawl.org/collinfo.json"
+	year     = time.Now().Year()
+)
 
 var headers = map[string]string{"Host": "index.commoncrawl.org"}
 
