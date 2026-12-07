@@ -120,3 +120,32 @@ func TestEnumerateSingleQueryAcceptsURLInput(t *testing.T) {
 		}
 	}
 }
+
+func TestEnumerateSingleQueryNormalizesHostForm(t *testing.T) {
+	fake := &fakeSource{}
+	agent.AllSources[fake.Name()] = fake
+	t.Cleanup(func() { delete(agent.AllSources, fake.Name()) })
+
+	scopeManager, err := scope.NewManager(nil, nil, "rdn", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, input := range []string{"Example.COM", "example.com.", "example.com:8080", "HTTPS://Example.COM.:8443/Path"} {
+		runner := &Runner{
+			options:      &Options{Timeout: 5, MaxEnumerationTime: 1},
+			agent:        agent.New([]string{fake.Name()}, nil, false),
+			scopeManager: scopeManager,
+		}
+		var output bytes.Buffer
+		if err := runner.EnumerateSingleQuery(input, []io.Writer{&output}); err != nil {
+			t.Fatal(err)
+		}
+		if fake.query != "example.com" {
+			t.Errorf("input %q: source got query %q", input, fake.query)
+		}
+		if got, want := output.String(), "https://www.example.com/login\n"; got != want {
+			t.Errorf("input %q: output %q, want %q", input, got, want)
+		}
+	}
+}
