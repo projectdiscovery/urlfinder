@@ -140,8 +140,8 @@ github.com/projectdiscovery/ratelimit v0.1.1 h1:fXNqX7s2aPhDAVs6nWy/jxcywN3b6wGY
 github.com/projectdiscovery/ratelimit v0.1.1/go.mod h1:oIIz1Cnt36AU4mq1fzHp/Ccijpj83DaMOfhXeJckyYU=
 github.com/projectdiscovery/retryabledns v1.0.121 h1:JG4mrK3GIKXshoEBgCQ+LnZazsw8DuCeVdPZB+wVAWs=
 github.com/projectdiscovery/retryabledns v1.0.121/go.mod h1:fGJYnpJ/MmkrWwSsqZiJvy8ebNQI+csvh/41XkPIsD8=
-github.com/projectdiscovery/utils v0.11.16 h1:9rHdzLtBoCPQNtGY7a8WgPi1HV4fcTdbDdGJTajsYHs=
-github.com/projectdiscovery/utils v0.11.16/go.mod h1:xi8KJ+NENlIk4sgfnvihJdcR+4qnEO5Z67fvN5Md33w=
+github.com/projectdiscovery/utils v0.11.17 h1:hqV2VWFQgKpZpiocxaeKSpi1P5Sxe/eWoerjnrylbuE=
+github.com/projectdiscovery/utils v0.11.17/go.mod h1:V7mzVw7HPp6VmF/rlykWsSaW4T2HPBUfn8rdFJIfssY=
 github.com/rivo/uniseg v0.1.0/go.mod h1:J6wj4VEh+S6ZtnVlnTBMWIodfgj8LQOQFoIToxlJtxc=
 github.com/rivo/uniseg v0.2.0/go.mod h1:J6wj4VEh+S6ZtnVlnTBMWIodfgj8LQOQFoIToxlJtxc=
 github.com/rivo/uniseg v0.4.7 h1:WUdvkW8uEhrYfLC4ZzdpI2ztxP1I582+49Oc5Mq64VQ=
