@@ -65,12 +65,13 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 
 		// the API has no collapse, so each url comes back once per capture
 		seen := make(map[string]struct{})
-		captures := 0
+		captures, malformed := 0, 0
 		scanner := bufio.NewScanner(resp.Body)
 		scanner.Buffer(make([]byte, 0, initialScanBuffer), maxScanBuffer)
 		for scanner.Scan() {
 			var c capture
 			if err := jsoniter.Unmarshal(scanner.Bytes(), &c); err != nil || c.URL == "" {
+				malformed++
 				continue
 			}
 			captures++
@@ -87,6 +88,10 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 			results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
 			s.errors++
 			return
+		}
+		if malformed > 0 {
+			results <- source.Result{Source: s.Name(), Type: source.Error, Error: fmt.Errorf("arquivo returned %d malformed records", malformed)}
+			s.errors++
 		}
 		if captures >= maxCaptures {
 			results <- source.Result{Source: s.Name(), Type: source.Error, Error: fmt.Errorf("arquivo stopped at its %d capture limit, results are incomplete", maxCaptures)}

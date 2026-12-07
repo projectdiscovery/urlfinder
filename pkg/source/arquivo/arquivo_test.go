@@ -50,6 +50,20 @@ func TestRunReportsCaptureLimit(t *testing.T) {
 	}
 }
 
+func TestRunReportsMalformedRecords(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintln(w, `{"url": "https://example.com/a"}`)
+		_, _ = fmt.Fprintln(w, `<html>`)
+		_, _ = fmt.Fprintln(w, `{"status": "200"}`)
+	}))
+	defer server.Close()
+
+	urls, errs := run(t, server)
+	if len(urls) != 1 || errs != 1 {
+		t.Fatalf("got %d urls and %d errors, want 1 url and 1 error for the malformed records", len(urls), errs)
+	}
+}
+
 func TestRunReportsFailedRequest(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
