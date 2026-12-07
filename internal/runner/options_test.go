@@ -4,9 +4,11 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/projectdiscovery/goflags"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -82,4 +84,23 @@ func TestValidateOptionsNumericFlags(t *testing.T) {
 		mutate(options)
 		require.Error(t, options.validateOptions(), name)
 	}
+}
+
+func TestParseOptionsMatchFilterKeepCase(t *testing.T) {
+	list := filepath.Join(t.TempDir(), "match.txt")
+	require.NoError(t, os.WriteFile(list, []byte("/API/\n/Admin/\n"), 0o600))
+
+	args := os.Args
+	t.Cleanup(func() { os.Args = args })
+	os.Args = []string{"urlfinder", "-d", "example.com", "-duc", "-m", list, "-f", `/\D+/edit,Logout`}
+
+	options := ParseOptions()
+
+	assert.Equal(t, goflags.StringSlice{"/API/", "/Admin/"}, options.Match)
+	assert.Equal(t, goflags.StringSlice{`/\D+/edit`, "Logout"}, options.Filter)
+
+	r := &Runner{options: options}
+	assert.True(t, r.filterAndMatchUrl("https://example.com/API/users"))
+	assert.False(t, r.filterAndMatchUrl("https://example.com/API/Logout"))
+	assert.False(t, r.filterAndMatchUrl("https://example.com/API/user/edit"))
 }

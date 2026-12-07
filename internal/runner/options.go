@@ -104,8 +104,8 @@ func ParseOptions() *Options {
 	)
 
 	flagSet.CreateGroup("filter", "Filter",
-		flagSet.StringSliceVarP(&options.Match, "match", "m", nil, "url or list of url to match (file or comma separated)", goflags.FileNormalizedStringSliceOptions),
-		flagSet.StringSliceVarP(&options.Filter, "filter", "f", nil, " url or list of url to filter (file or comma separated)", goflags.FileNormalizedStringSliceOptions),
+		flagSet.StringSliceVarP(&options.Match, "match", "m", nil, "url or list of url to match (file or comma separated)", goflags.FileNormalizedOriginalStringSliceOptions),
+		flagSet.StringSliceVarP(&options.Filter, "filter", "f", nil, " url or list of url to filter (file or comma separated)", goflags.FileNormalizedOriginalStringSliceOptions),
 		flagSet.StringSliceVarP(&options.ExtensionsMatch, "extension-match", "em", nil, "match output for given extension (eg, -em php,html,js)", goflags.CommaSeparatedStringSliceOptions),
 		flagSet.StringSliceVarP(&options.ExtensionsFilter, "extension-filter", "ef", nil, "filter output for given extension (eg, -ef png,css)", goflags.CommaSeparatedStringSliceOptions),
 		flagSet.BoolVarP(&options.NoDefaultExtFilter, "no-default-ext-filter", "ndef", false, "remove default extensions from the filter list"),
