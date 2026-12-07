@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"net"
 	"net/url"
 	"strings"
 
@@ -19,15 +20,21 @@ func sanitize(data string) (string, error) {
 	return data, nil
 }
 
-// normalizeQuery reduces URL input such as https://example.com/path to its
-// hostname, which is what sources and scope validation expect.
+// normalizeQuery reduces input such as https://example.com/path or
+// example.com:8080 to a lowercase hostname without a trailing dot, which is
+// what sources and scope validation expect.
 func normalizeQuery(query string) string {
-	if !strings.Contains(query, "://") {
+	// A bare IPv6 address would otherwise have its last group parsed as a port.
+	if net.ParseIP(query) != nil {
 		return query
 	}
-	parsed, err := url.Parse(query)
+	raw := query
+	if !strings.Contains(raw, "://") {
+		raw = "//" + raw
+	}
+	parsed, err := url.Parse(raw)
 	if err != nil || parsed.Hostname() == "" {
 		return query
 	}
-	return parsed.Hostname()
+	return strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
 }
