@@ -178,3 +178,34 @@ func TestNormalizeQueryIPForms(t *testing.T) {
 		}
 	}
 }
+
+func TestEnumerateDisplayOutScope(t *testing.T) {
+	fake := &fakeSource{}
+	agent.AllSources[fake.Name()] = fake
+	t.Cleanup(func() { delete(agent.AllSources, fake.Name()) })
+
+	manager, err := scope.NewManager(nil, nil, "rdn", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		display bool
+		want    string
+	}{
+		{false, ""},
+		{true, "https://www.example.com/login\n"},
+	} {
+		runner := &Runner{
+			options:      &Options{Timeout: 5, MaxEnumerationTime: 1, DisplayOutScope: tt.display},
+			agent:        agent.New([]string{fake.Name()}, nil, false),
+			scopeManager: manager,
+		}
+		output := &bytes.Buffer{}
+		if err := runner.EnumerateSingleQuery("projectdiscovery.io", []io.Writer{output}); err != nil {
+			t.Fatal(err)
+		}
+		if got := output.String(); got != tt.want {
+			t.Errorf("DisplayOutScope=%v: output %q, want %q", tt.display, got, tt.want)
+		}
+	}
+}
