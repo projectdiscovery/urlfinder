@@ -146,3 +146,77 @@ func testRateLimit(name string, limit uint) *CustomRateLimit {
 	custom.Custom.Map = map[string]uint{name: limit}
 	return custom
 }
+
+func testRateLimitWithDuration(name string, limit uint, duration time.Duration) *CustomRateLimit {
+	custom := testRateLimit(name, limit)
+	custom.CustomDuration.Map = map[string]time.Duration{name: duration}
+	return custom
+}
+
+func TestResolveSourceRateLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		global       uint
+		custom       *CustomRateLimit
+		wantLimit    uint
+		wantDuration time.Duration
+	}{
+		{
+			name:         "custom count and duration",
+			global:       1,
+			custom:       testRateLimitWithDuration("waybackarchive", 15, time.Minute),
+			wantLimit:    15,
+			wantDuration: time.Minute,
+		},
+		{
+			name:         "custom count without duration defaults to second",
+			global:       1,
+			custom:       testRateLimit("waybackarchive", 5),
+			wantLimit:    5,
+			wantDuration: time.Second,
+		},
+		{
+			name:         "zero custom count ignores custom duration and uses global",
+			global:       2,
+			custom:       testRateLimitWithDuration("waybackarchive", 0, time.Minute),
+			wantLimit:    2,
+			wantDuration: time.Second,
+		},
+		{
+			name:         "nil custom uses global per second",
+			global:       3,
+			wantLimit:    3,
+			wantDuration: time.Second,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gotLimit, gotDuration := resolveSourceRateLimit("waybackarchive", tc.global, tc.custom)
+			if gotLimit != tc.wantLimit || gotDuration != tc.wantDuration {
+				t.Errorf("resolveSourceRateLimit() = (%d, %v), want (%d, %v)", gotLimit, gotDuration, tc.wantLimit, tc.wantDuration)
+			}
+		})
+	}
+}
+
+func TestBuildMultiRateLimiterCustomDuration(t *testing.T) {
+	a := &Agent{sources: []source.Source{AllSources["waybackarchive"]}}
+	custom := testRateLimitWithDuration("waybackarchive", 1, 50*time.Millisecond)
+
+	limiter, err := a.buildMultiRateLimiter(context.Background(), 0, custom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer limiter.Stop()
+
+	if err := limiter.Take("waybackarchive"); err != nil {
+		t.Fatal(err)
+	}
+	if limiter.CanTake("waybackarchive") {
+		t.Fatal("expected limiter to be exhausted right after Take")
+	}
+
+	time.Sleep(80 * time.Millisecond)
+	if !limiter.CanTake("waybackarchive") {
+		t.Fatal("expected limiter to refill after custom 50ms duration")
+	}
+}
