@@ -200,23 +200,23 @@ func TestResolveSourceRateLimit(t *testing.T) {
 
 func TestBuildMultiRateLimiterCustomDuration(t *testing.T) {
 	a := &Agent{sources: []source.Source{AllSources["waybackarchive"]}}
-	custom := testRateLimitWithDuration("waybackarchive", 1, 50*time.Millisecond)
+	window := 100 * time.Millisecond
+	custom := testRateLimitWithDuration("waybackarchive", 1, window)
 
+	start := time.Now()
 	limiter, err := a.buildMultiRateLimiter(context.Background(), 0, custom)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer limiter.Stop()
 
-	if err := limiter.Take("waybackarchive"); err != nil {
-		t.Fatal(err)
+	// the window holds one token, so the second Take blocks until the refill
+	for range 2 {
+		if err := limiter.Take("waybackarchive"); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if limiter.CanTake("waybackarchive") {
-		t.Fatal("expected limiter to be exhausted right after Take")
-	}
-
-	time.Sleep(80 * time.Millisecond)
-	if !limiter.CanTake("waybackarchive") {
-		t.Fatal("expected limiter to refill after custom 50ms duration")
+	if elapsed := time.Since(start); elapsed < window || elapsed >= time.Second {
+		t.Fatalf("second Take returned after %v, want a refill after %v", elapsed, window)
 	}
 }
