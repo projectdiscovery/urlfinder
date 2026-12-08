@@ -68,7 +68,7 @@ func (r *Runner) EnumerateSingleQueryWithCtx(ctx context.Context, query string, 
 					gologger.Debug().Msgf("Error validating scope for `%v`: %v. skipping", url, scopeErr)
 					continue
 				}
-				if !inScope && !r.options.DisplayOutScope {
+				if !inScope {
 					gologger.Debug().Msgf("`%v` not in scope. skipping", url)
 					continue
 				}
