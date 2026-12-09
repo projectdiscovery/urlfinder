@@ -136,6 +136,12 @@ func (m *Manager) validateDNS(hostname, rootHostname string) (bool, error) {
 	}
 	switch m.fieldScope {
 	case dnDnsScopeField:
+		if dn == "" {
+			// the target is itself a public suffix, so there is no domain
+			// name to contain; fall back to rdn semantics instead of
+			// matching every host (strings.Contains(x, "") is always true)
+			return hostname == rdn || strings.HasSuffix(hostname, "."+rdn), nil
+		}
 		return strings.Contains(hostname, dn), nil
 	case rdnDnsScopeField:
 		return hostname == rdn || strings.HasSuffix(hostname, "."+rdn), nil

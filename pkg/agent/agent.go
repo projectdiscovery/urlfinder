@@ -56,6 +56,10 @@ func New(sourceNames, excludedSourceNames []string, useAllSources bool) *Agent {
 
 	if len(excludedSourceNames) > 0 {
 		for _, sourceName := range excludedSourceNames {
+			if AllSources[sourceName] == nil {
+				gologger.Warning().Msgf("There is no source with the name: %s", sourceName)
+				continue
+			}
 			delete(sources, sourceName)
 		}
 	}
@@ -96,7 +100,9 @@ func (a *Agent) KeepDateRangeSources() {
 // ContainsAny checks if any of the elements in s2 are in s1
 func ContainsAny[T comparable](s1, s2 []T) bool {
 	for _, a := range s2 {
-		return slices.Contains(s1, a)
+		if slices.Contains(s1, a) {
+			return true
+		}
 	}
 	return false
 }

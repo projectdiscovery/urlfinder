@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"math"
@@ -8,8 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/projectdiscovery/gologger"
+	"github.com/projectdiscovery/gologger/levels"
+	"github.com/projectdiscovery/gologger/writer"
 	"github.com/projectdiscovery/urlfinder/pkg/session"
 	"github.com/projectdiscovery/urlfinder/pkg/source"
+	"github.com/stretchr/testify/require"
 )
 
 func TestBuildMultiRateLimiter(t *testing.T) {
@@ -145,4 +150,30 @@ func testRateLimit(name string, limit uint) *CustomRateLimit {
 	custom := &CustomRateLimit{}
 	custom.Custom.Map = map[string]uint{name: limit}
 	return custom
+}
+
+type captureWriter struct {
+	buf *bytes.Buffer
+}
+
+func (c captureWriter) Write(data []byte, _ levels.Level) {
+	c.buf.Write(data)
+}
+
+// Excluding a source that does not exist is a silent no-op: the delete
+// misses and the user believes a source was left out while it still runs.
+// The -s path already warns for unknown names; -es must do the same.
+func TestNewWarnsOnUnknownExcludedSource(t *testing.T) {
+	var buf bytes.Buffer
+	gologger.DefaultLogger.SetWriter(captureWriter{buf: &buf})
+	// the runner sets LevelWarning in configureOutput; gologger's default
+	// LevelInfo would hide warnings
+	gologger.DefaultLogger.SetMaxLevel(levels.LevelWarning)
+	t.Cleanup(func() {
+		gologger.DefaultLogger.SetWriter(writer.NewCLI())
+		gologger.DefaultLogger.SetMaxLevel(levels.LevelInfo)
+	})
+
+	_ = New(nil, []string{"nosuchsource"}, false)
+	require.Contains(t, buf.String(), "nosuchsource")
 }

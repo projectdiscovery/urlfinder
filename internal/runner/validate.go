@@ -3,6 +3,7 @@ package runner
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -67,6 +68,21 @@ func (options *Options) validateOptions() error {
 
 	if err := options.dateRange().Validate(); err != nil {
 		return err
+	}
+
+	// an invalid proxy is otherwise only noticed inside session setup, where
+	// silent mode hides the warning: the run exits 0 with no urls, or a nil
+	// proxy URL makes requests go out direct
+	if options.Proxy != "" {
+		proxyURL, err := url.Parse(options.Proxy)
+		if err != nil || proxyURL.Hostname() == "" {
+			return fmt.Errorf("invalid proxy %q, use scheme://host:port (http, https or socks5)", options.Proxy)
+		}
+		switch proxyURL.Scheme {
+		case "http", "https", "socks5":
+		default:
+			return fmt.Errorf("unsupported proxy scheme %q, use http, https or socks5", proxyURL.Scheme)
+		}
 	}
 
 	sources := mapsutil.GetKeys(agent.AllSources)

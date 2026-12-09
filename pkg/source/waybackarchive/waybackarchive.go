@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/projectdiscovery/urlfinder/pkg/session"
@@ -61,10 +60,6 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 			// emit only after the whole page is read, so a retried page never duplicates output
 			for _, line := range lines {
 				for _, extractedURL := range sess.Extractor.Extract(line) {
-					// fix for triple encoded URL
-					extractedURL = strings.TrimPrefix(extractedURL, "25")
-					extractedURL = strings.TrimPrefix(extractedURL, "2f")
-
 					results <- source.Result{Source: s.Name(), Value: extractedURL, Reference: pageURL}
 					s.results++
 				}

@@ -104,3 +104,30 @@ func TestParseOptionsMatchFilterKeepCase(t *testing.T) {
 	assert.False(t, r.filterAndMatchUrl("https://example.com/API/Logout"))
 	assert.False(t, r.filterAndMatchUrl("https://example.com/API/user/edit"))
 }
+
+// An invalid proxy is only noticed deep inside session setup, where the
+// warning is hidden in silent mode: the run prints nothing and exits 0, or
+// worse, a nil proxy URL makes every request go out direct. Validate the
+// flag up front like every other option.
+func TestValidateProxyFlag(t *testing.T) {
+	valid := func() *Options {
+		return &Options{URLs: []string{"example.com"}, Timeout: 30, MaxEnumerationTime: 10}
+	}
+
+	for _, ok := range []string{"http://127.0.0.1:8080", "https://proxy.corp:3128", "socks5://127.0.0.1:1080"} {
+		o := valid()
+		o.Proxy = ok
+		require.NoError(t, o.validateOptions(), ok)
+	}
+
+	for name, proxy := range map[string]string{
+		"broken url":     "://bad",
+		"no scheme":      "127.0.0.1:8080",
+		"missing host":   "http://",
+		"unknown scheme": "ftp://127.0.0.1:21",
+	} {
+		o := valid()
+		o.Proxy = proxy
+		require.Error(t, o.validateOptions(), name)
+	}
+}
