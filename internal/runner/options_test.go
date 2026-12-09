@@ -114,7 +114,7 @@ func TestValidateProxyFlag(t *testing.T) {
 		return &Options{URLs: []string{"example.com"}, Timeout: 30, MaxEnumerationTime: 10}
 	}
 
-	for _, ok := range []string{"http://127.0.0.1:8080", "https://proxy.corp:3128", "socks5://127.0.0.1:1080"} {
+	for _, ok := range []string{"http://127.0.0.1:8080", "https://proxy.corp:3128", "socks5://127.0.0.1:1080", "socks5h://127.0.0.1:1080"} {
 		o := valid()
 		o.Proxy = ok
 		require.NoError(t, o.validateOptions(), ok)
@@ -130,4 +130,10 @@ func TestValidateProxyFlag(t *testing.T) {
 		o.Proxy = proxy
 		require.Error(t, o.validateOptions(), name)
 	}
+
+	o := valid()
+	o.Proxy = "http://alice:s3cret@:bad"
+	err := o.validateOptions()
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "s3cret", "validation error must not echo proxy credentials")
 }

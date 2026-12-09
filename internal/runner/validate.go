@@ -74,14 +74,15 @@ func (options *Options) validateOptions() error {
 	// silent mode hides the warning: the run exits 0 with no urls, or a nil
 	// proxy URL makes requests go out direct
 	if options.Proxy != "" {
+		// do not echo options.Proxy in the error: it can carry credentials
 		proxyURL, err := url.Parse(options.Proxy)
 		if err != nil || proxyURL.Hostname() == "" {
-			return fmt.Errorf("invalid proxy %q, use scheme://host:port (http, https or socks5)", options.Proxy)
+			return fmt.Errorf("invalid proxy, use scheme://host:port (http, https, socks5 or socks5h)")
 		}
 		switch proxyURL.Scheme {
-		case "http", "https", "socks5":
+		case "http", "https", "socks5", "socks5h":
 		default:
-			return fmt.Errorf("unsupported proxy scheme %q, use http, https or socks5", proxyURL.Scheme)
+			return fmt.Errorf("unsupported proxy scheme %q, use http, https, socks5 or socks5h", proxyURL.Scheme)
 		}
 	}
 
