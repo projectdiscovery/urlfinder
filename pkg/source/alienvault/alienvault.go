@@ -46,11 +46,13 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 			rootUrl = parsedRootUrl.Hostname()
 		}
 
-		// OTX serves url_list without a key but rate-limits anonymous clients hard
-		headers := map[string]string{}
-		if len(s.apiKeys) > 0 {
-			headers["X-OTX-API-KEY"] = utils.PickRandom(s.apiKeys, s.Name())
+		// OTX answers url_list with 403 "Authentication required" without a key
+		randomAPIKey := utils.PickRandom(s.apiKeys, s.Name())
+		if randomAPIKey == "" {
+			return
 		}
+
+		headers := map[string]string{"X-OTX-API-KEY": randomAPIKey}
 
 		page := 1
 		for {
@@ -100,7 +102,7 @@ func (s *Source) IsDefault() bool {
 }
 
 func (s *Source) KeyRequirement() source.KeyRequirement {
-	return source.OptionalKey
+	return source.RequiredKey
 }
 
 func (s *Source) NeedsKey() bool {
