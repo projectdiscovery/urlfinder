@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
+	urlpkg "net/url"
 	"os"
 	"slices"
 	"strings"
@@ -45,6 +47,8 @@ func (r *Runner) EnumerateSingleQueryWithCtx(ctx context.Context, query string, 
 	uniqueMap := make(map[string]resolve.HostEntry)
 	// Create a map to track sources for each host
 	sourceMap := make(map[string]map[string]struct{})
+	// with -iqp, the parameter-name keys already in the output
+	queryParamKeys := make(map[string]struct{})
 	var cutOffSources []string
 	// Process the results in a separate goroutine
 	go func() {
@@ -79,6 +83,14 @@ func (r *Runner) EnumerateSingleQueryWithCtx(ctx context.Context, query string, 
 						continue
 					}
 					if _, ok := uniqueMap[url]; !ok {
+						if r.options.IgnoreQueryParams {
+							key := queryParamsKey(url)
+							if _, seen := queryParamKeys[key]; seen {
+								gologger.Debug().Msgf("`%v` differs from a kept url only in parameter values. skipping", url)
+								continue
+							}
+							queryParamKeys[key] = struct{}{}
+						}
 						sourceMap[url] = make(map[string]struct{})
 					}
 
@@ -160,4 +172,15 @@ func (r *Runner) filterAndMatchUrl(url string) bool {
 		return false
 	}
 	return true
+}
+
+// queryParamsKey identifies a url by its host, path and parameter names, so
+// urls that differ only in parameter values share a key
+func queryParamsKey(rawURL string) string {
+	u, err := urlpkg.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	names := slices.Sorted(maps.Keys(u.Query()))
+	return u.Scheme + "://" + strings.ToLower(u.Host) + u.EscapedPath() + "?" + strings.Join(names, "&")
 }

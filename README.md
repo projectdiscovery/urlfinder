@@ -79,6 +79,7 @@ SCOPE:
 FILTER:
    -m, -match string[]       URLs or list to match (file or comma-separated)
    -f, -filter string[]      URLs or list to filter (file or comma-separated)
+   -iqp, -ignore-query-params  keep one URL per path and parameter names, ignoring parameter values
    -from string              only URLs captured on or after this date (YYYY, YYYYMM or YYYYMMDD)
    -to string                only URLs captured on or before this date (YYYY, YYYYMM or YYYYMMDD)
 
