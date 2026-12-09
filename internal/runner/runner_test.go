@@ -53,3 +53,28 @@ func TestNewRunnerPreservesRateLimitDuration(t *testing.T) {
 		t.Fatalf("alienvault duration = (%v, %v), want (1s, true)", gotDur, ok)
 	}
 }
+
+func TestDefaultRateLimitsKeepWaybackSpeed(t *testing.T) {
+	opts := &Options{
+		ProviderConfig: filepath.Join(t.TempDir(), "provider-config.yaml"),
+	}
+	for _, v := range defaultRateLimits {
+		if err := opts.RateLimits.Set(v); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	r, err := NewRunner(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gotCount, ok := r.rateLimit.Custom.Get("waybackarchive")
+	if !ok || gotCount != 15 {
+		t.Fatalf("waybackarchive count = (%d, %v), want (15, true)", gotCount, ok)
+	}
+	gotDur, ok := r.rateLimit.CustomDuration.Get("waybackarchive")
+	if !ok || gotDur != time.Second {
+		t.Fatalf("waybackarchive duration = (%v, %v), want (1s, true)", gotDur, ok)
+	}
+}

@@ -258,5 +258,5 @@ func (options *Options) preProcessOptions() {
 }
 
 var defaultRateLimits = []string{
-	"waybackarchive=15/m",
+	"waybackarchive=15/s",
 }
