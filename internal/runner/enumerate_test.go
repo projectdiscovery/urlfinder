@@ -178,3 +178,45 @@ func TestNormalizeQueryIPForms(t *testing.T) {
 		}
 	}
 }
+
+func TestEnumerateDisplayOutScope(t *testing.T) {
+	fake := &fakeSource{}
+	agent.AllSources[fake.Name()] = fake
+	t.Cleanup(func() { delete(agent.AllSources, fake.Name()) })
+
+	const found = "https://www.example.com/login\n"
+	for _, tt := range []struct {
+		name       string
+		query      string
+		inScope    []string
+		outOfScope []string
+		display    bool
+		want       string
+	}{
+		{name: "field scope applied", query: "projectdiscovery.io"},
+		{name: "field scope lifted", query: "projectdiscovery.io", display: true, want: found},
+		{name: "out of scope regex kept", query: "projectdiscovery.io", outOfScope: []string{"login"}, display: true},
+		{name: "out of scope regex kept in field scope", query: "example.com", outOfScope: []string{"login"}, display: true},
+		{name: "in scope regex kept", query: "projectdiscovery.io", inScope: []string{"admin"}, display: true},
+		{name: "in scope regex matched", query: "projectdiscovery.io", inScope: []string{"login"}, display: true, want: found},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			manager, err := scope.NewManager(tt.inScope, tt.outOfScope, "rdn", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			runner := &Runner{
+				options:      &Options{Timeout: 5, MaxEnumerationTime: 1, DisplayOutScope: tt.display},
+				agent:        agent.New([]string{fake.Name()}, nil, false),
+				scopeManager: manager,
+			}
+			output := &bytes.Buffer{}
+			if err := runner.EnumerateSingleQuery(tt.query, []io.Writer{output}); err != nil {
+				t.Fatal(err)
+			}
+			if got := output.String(); got != tt.want {
+				t.Errorf("output %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

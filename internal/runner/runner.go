@@ -173,7 +173,12 @@ func (r *Runner) ValidateScope(absURL, rootHostname string) (bool, error) {
 		return false, err
 	}
 	if r.scopeManager != nil {
-		return r.scopeManager.Validate(parsed.URL, rootHostname)
+		inScope, err := r.scopeManager.Validate(parsed.URL, rootHostname)
+		if err != nil || inScope || !r.options.DisplayOutScope {
+			return inScope, err
+		}
+		// -do only lifts the field scope, -us and -uos still apply
+		return r.scopeManager.ValidateURL(parsed.URL.String())
 	}
 	return true, nil
 }
