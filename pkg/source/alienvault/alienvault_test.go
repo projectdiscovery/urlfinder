@@ -53,6 +53,9 @@ func TestRunReturnsTypedErrors(t *testing.T) {
 			defer multiRateLimiter.Stop()
 
 			src := &Source{}
+
+			src.AddApiKeys([]string{testKey})
+
 			sess := &session.Session{
 				Client:           &http.Client{Transport: test.transport},
 				MultiRateLimiter: multiRateLimiter,
@@ -79,24 +82,29 @@ func TestRunReturnsTypedErrors(t *testing.T) {
 	}
 }
 
+const testKey = "otx-key"
+
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
 }
 
-func TestRunSendsAPIKeyOnlyWhenConfigured(t *testing.T) {
+func TestRunSendsAPIKey(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name string
 		keys []string
 		want string
 	}{
-		{name: "without key", want: ""},
-		{name: "with key", keys: []string{"otx-key"}, want: "otx-key"},
+		{name: "with key", keys: []string{testKey}, want: testKey},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
 			ctx := context.WithValue(context.Background(), session.CtxSourceArg, "alienvault")
 			multiRateLimiter, err := ratelimit.NewMultiLimiter(ctx, &ratelimit.Options{
 				Key:         "alienvault",
@@ -147,7 +155,10 @@ func TestRunRequestsFullPages(t *testing.T) {
 	defer multiRateLimiter.Stop()
 
 	var limit string
+
 	src := &Source{}
+	src.AddApiKeys([]string{testKey})
+
 	sess := &session.Session{
 		Client: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			limit = req.URL.Query().Get("limit")
@@ -164,5 +175,55 @@ func TestRunRequestsFullPages(t *testing.T) {
 	}
 	if limit != "500" {
 		t.Fatalf("limit = %q, want 500", limit)
+	}
+}
+
+// OTX answers 403 "Authentication required" to a request without a key.
+func TestRequiresKey(t *testing.T) {
+	t.Parallel()
+
+	src := new(Source)
+	if got := src.KeyRequirement(); got != source.RequiredKey {
+		t.Fatalf("KeyRequirement = %v, want RequiredKey", got)
+	}
+}
+
+var errUnexpectedRequest = errors.New("unexpected request")
+
+func TestRunSkipsWithoutKey(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.WithValue(context.Background(), session.CtxSourceArg, "alienvault")
+
+	multiRateLimiter, err := ratelimit.NewMultiLimiter(ctx, &ratelimit.Options{
+		Key:         "alienvault",
+		IsUnlimited: true,
+		MaxCount:    math.MaxUint32,
+		Duration:    time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer multiRateLimiter.Stop()
+
+	requests := 0
+	transport := roundTripFunc(func(*http.Request) (*http.Response, error) {
+		requests++
+
+		return nil, errUnexpectedRequest
+	})
+	client := new(http.Client)
+	client.Transport = transport
+
+	sess := new(session.Session)
+	sess.Client = client
+	sess.MultiRateLimiter = multiRateLimiter
+
+	for result := range new(Source).Run(ctx, "example.com", sess) {
+		t.Fatalf("unexpected result %#v", result)
+	}
+
+	if requests != 0 {
+		t.Fatalf("requests = %d, want 0", requests)
 	}
 }
