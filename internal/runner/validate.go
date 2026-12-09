@@ -92,6 +92,15 @@ func (options *Options) validateOptions() error {
 			return fmt.Errorf("invalid source %s specified in -rls flag", source)
 		}
 	}
+
+	// an unknown excluded source is always a typo: the delete in New misses
+	// and its warning is hidden in silent mode, so the source the user meant
+	// to leave out still runs
+	for _, source := range options.ExcludeSources {
+		if !sliceutil.Contains(sources, source) {
+			return fmt.Errorf("invalid source %s specified in -es flag", source)
+		}
+	}
 	return nil
 }
 func (options *Options) dateRange() session.DateRange {

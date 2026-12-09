@@ -137,3 +137,15 @@ func TestValidateProxyFlag(t *testing.T) {
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "s3cret", "validation error must not echo proxy credentials")
 }
+
+// An unknown -es entry is always a typo: the delete in New misses and its
+// warning is hidden in silent mode, so the source still runs. Reject it at
+// startup like -rls already does.
+func TestValidateRejectsUnknownExcludedSource(t *testing.T) {
+	o := &Options{URLs: []string{"example.com"}, Timeout: 30, MaxEnumerationTime: 10}
+	o.ExcludeSources = []string{"alienvault"}
+	require.NoError(t, o.validateOptions())
+
+	o.ExcludeSources = []string{"alienvaul"}
+	require.Error(t, o.validateOptions())
+}
