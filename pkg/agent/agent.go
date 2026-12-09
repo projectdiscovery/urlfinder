@@ -172,9 +172,12 @@ func (a *Agent) EnumerateUrlsWithCtx(ctx context.Context, query string, proxy st
 
 		// maxEnumTime <= 0 means no time limit for SDK callers; WithTimeoutCause
 		// would expire the context immediately and cut off every source.
-		ctx, cancel := context.WithCancel(ctx)
+		// Branches are mutually exclusive so no CancelFunc is discarded.
+		var cancel context.CancelFunc
 		if maxEnumTime > 0 {
 			ctx, cancel = context.WithTimeoutCause(ctx, maxEnumTime, ErrMaxEnumTime)
+		} else {
+			ctx, cancel = context.WithCancel(ctx)
 		}
 
 		wg := &sync.WaitGroup{}
