@@ -57,7 +57,7 @@ type Options struct {
 	ProviderConfig     string               // ProviderConfig contains the location of the provider config file
 	Proxy              string               // HTTP proxy
 	RateLimit          int                  // Global maximum number of HTTP requests to send per second
-	RateLimits         goflags.RateLimitMap // Maximum number of HTTP requests to send per second
+	RateLimits         goflags.RateLimitMap // Maximum number of HTTP requests per duration for each provider
 	Match              goflags.StringSlice
 	Filter             goflags.StringSlice
 	matchRegexes       []*regexp.Regexp
@@ -117,7 +117,7 @@ func ParseOptions() *Options {
 
 	flagSet.CreateGroup("rate-limit", "Rate-limit",
 		flagSet.IntVarP(&options.RateLimit, "rate-limit", "rl", 0, "maximum number of http requests to send per second (global)"),
-		flagSet.RateLimitMapVarP(&options.RateLimits, "rate-limits", "rls", defaultRateLimits, "maximum number of http requests to send per second four providers in key=value format (-rls hackertarget=10/m)", goflags.NormalizedStringSliceOptions),
+		flagSet.RateLimitMapVarP(&options.RateLimits, "rate-limits", "rls", defaultRateLimits, "maximum number of http requests per duration for providers in key=value format (-rls hackertarget=10/m)", goflags.NormalizedStringSliceOptions),
 	)
 
 	flagSet.CreateGroup("update", "Update",
@@ -260,5 +260,5 @@ func (options *Options) preProcessOptions() {
 }
 
 var defaultRateLimits = []string{
-	"waybackarchive=15/m",
+	"waybackarchive=15/s",
 }
