@@ -122,6 +122,7 @@ func (s *fakeDatedSource) SupportsDateRange() {}
 type fakeSource struct {
 	name      string
 	block     bool
+	emit      []string
 	dateRange session.DateRange
 	ran       bool
 }
@@ -132,6 +133,9 @@ func (s *fakeSource) Run(ctx context.Context, _ string, sess *session.Session) <
 	results := make(chan source.Result)
 	go func() {
 		defer close(results)
+		for _, value := range s.emit {
+			results <- source.Result{Source: s.name, Value: value}
+		}
 		if s.block {
 			<-ctx.Done()
 		}
@@ -176,4 +180,22 @@ func TestNewWarnsOnUnknownExcludedSource(t *testing.T) {
 
 	_ = New(nil, []string{"nosuchsource"}, false)
 	require.Contains(t, buf.String(), "nosuchsource")
+}
+
+// A zero maxEnumTime means no time limit: results must flow and no source may
+// be reported as cut off.
+func TestEnumerateWithZeroMaxEnumTimeRunsUnlimited(t *testing.T) {
+	a := &Agent{sources: []source.Source{&fakeSource{name: "fast", emit: []string{"http://example.com/a"}}}}
+
+	var values []string
+	for result := range a.EnumerateUrlsWithCtx(context.Background(), "example.com", "", 0, 5, 0) {
+		if result.Type == source.Error {
+			t.Errorf("unexpected error result: %v", result.Error)
+			continue
+		}
+		values = append(values, result.Value)
+	}
+	if !slices.Equal(values, []string{"http://example.com/a"}) {
+		t.Errorf("values = %v, want [http://example.com/a]", values)
+	}
 }

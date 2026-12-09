@@ -170,7 +170,12 @@ func (a *Agent) EnumerateUrlsWithCtx(ctx context.Context, query string, proxy st
 		defer sess.Close()
 		sess.DateRange = enumerateOptions.dateRange
 
-		ctx, cancel := context.WithTimeoutCause(ctx, maxEnumTime, ErrMaxEnumTime)
+		// maxEnumTime <= 0 means no time limit for SDK callers; WithTimeoutCause
+		// would expire the context immediately and cut off every source.
+		ctx, cancel := context.WithCancel(ctx)
+		if maxEnumTime > 0 {
+			ctx, cancel = context.WithTimeoutCause(ctx, maxEnumTime, ErrMaxEnumTime)
+		}
 
 		wg := &sync.WaitGroup{}
 		// Run each source in parallel on the target url
