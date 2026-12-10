@@ -57,7 +57,7 @@ type Options struct {
 	ProviderConfig     string               // ProviderConfig contains the location of the provider config file
 	Proxy              string               // HTTP proxy
 	RateLimit          int                  // Global maximum number of HTTP requests to send per second
-	RateLimits         goflags.RateLimitMap // Maximum number of HTTP requests to send per second
+	RateLimits         goflags.RateLimitMap // Maximum number of HTTP requests per duration for each provider
 	Match              goflags.StringSlice
 	Filter             goflags.StringSlice
 	matchRegexes       []*regexp.Regexp
@@ -66,6 +66,7 @@ type Options struct {
 	ExtensionsFilter   goflags.StringSlice
 	NoDefaultExtFilter bool
 	extensionValidator *extensions.Validator
+	IgnoreQueryParams  bool             // IgnoreQueryParams keeps one url per host, path and parameter names
 	From               string           // From limits results to captures on or after this YYYY[MM[DD]] date
 	To                 string           // To limits results to captures on or before this YYYY[MM[DD]] date
 	ResultCallback     OnResultCallback // OnResult callback
@@ -109,13 +110,14 @@ func ParseOptions() *Options {
 		flagSet.StringSliceVarP(&options.ExtensionsMatch, "extension-match", "em", nil, "match output for given extension (eg, -em php,html,js)", goflags.CommaSeparatedStringSliceOptions),
 		flagSet.StringSliceVarP(&options.ExtensionsFilter, "extension-filter", "ef", nil, "filter output for given extension (eg, -ef png,css)", goflags.CommaSeparatedStringSliceOptions),
 		flagSet.BoolVarP(&options.NoDefaultExtFilter, "no-default-ext-filter", "ndef", false, "remove default extensions from the filter list"),
+		flagSet.BoolVarP(&options.IgnoreQueryParams, "ignore-query-params", "iqp", false, "keep one url per path and parameter names, ignoring parameter values"),
 		flagSet.StringVar(&options.From, "from", "", "only urls captured on or after this date (YYYY, YYYYMM or YYYYMMDD)"),
 		flagSet.StringVar(&options.To, "to", "", "only urls captured on or before this date (YYYY, YYYYMM or YYYYMMDD)"),
 	)
 
 	flagSet.CreateGroup("rate-limit", "Rate-limit",
 		flagSet.IntVarP(&options.RateLimit, "rate-limit", "rl", 0, "maximum number of http requests to send per second (global)"),
-		flagSet.RateLimitMapVarP(&options.RateLimits, "rate-limits", "rls", defaultRateLimits, "maximum number of http requests to send per second four providers in key=value format (-rls hackertarget=10/m)", goflags.NormalizedStringSliceOptions),
+		flagSet.RateLimitMapVarP(&options.RateLimits, "rate-limits", "rls", defaultRateLimits, "maximum number of http requests per duration for providers in key=value format (-rls hackertarget=10/m)", goflags.NormalizedStringSliceOptions),
 	)
 
 	flagSet.CreateGroup("update", "Update",
@@ -258,5 +260,5 @@ func (options *Options) preProcessOptions() {
 }
 
 var defaultRateLimits = []string{
-	"waybackarchive=15/m",
+	"waybackarchive=15/s",
 }

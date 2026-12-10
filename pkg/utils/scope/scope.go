@@ -81,7 +81,7 @@ func (m *Manager) Validate(URL *url.URL, rootHostname string) (bool, error) {
 	}
 	// If we have URL rules also consider them
 	if len(m.inScope) > 0 || len(m.outOfScope) > 0 {
-		urlValidated, err := m.validateURL(URL.String())
+		urlValidated, err := m.ValidateURL(URL.String())
 		if err != nil {
 			return false, err
 		}
@@ -93,7 +93,8 @@ func (m *Manager) Validate(URL *url.URL, rootHostname string) (bool, error) {
 	return dnsValidated, nil
 }
 
-func (m *Manager) validateURL(URL string) (bool, error) {
+// ValidateURL returns true if the URL matches the in and out of scope regexes
+func (m *Manager) ValidateURL(URL string) (bool, error) {
 	for _, item := range m.outOfScope {
 		if item.MatchString(URL) {
 			return false, nil

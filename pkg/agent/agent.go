@@ -108,7 +108,8 @@ func ContainsAny[T comparable](s1, s2 []T) bool {
 }
 
 type CustomRateLimit struct {
-	Custom mapsutil.SyncLockMap[string, uint]
+	Custom         mapsutil.SyncLockMap[string, uint]
+	CustomDuration mapsutil.SyncLockMap[string, time.Duration]
 }
 
 type EnumerationOptions struct {
@@ -205,15 +206,10 @@ func (a *Agent) buildMultiRateLimiter(ctx context.Context, globalRateLimit int, 
 	var multiRateLimiter *ratelimit.MultiLimiter
 	var err error
 	for _, source := range a.sources {
-		rl := uint(globalRateLimit)
-		if rateLimit != nil {
-			if sourceRateLimit, ok := rateLimit.Custom.Get(source.Name()); ok {
-				rl = sourceRateLimitOrDefault(rl, sourceRateLimit)
-			}
-		}
+		rl, duration := resolveSourceRateLimit(source.Name(), uint(globalRateLimit), rateLimit)
 
 		if rl > 0 {
-			multiRateLimiter, err = addRateLimiter(ctx, multiRateLimiter, source.Name(), rl, time.Second)
+			multiRateLimiter, err = addRateLimiter(ctx, multiRateLimiter, source.Name(), rl, duration)
 		} else {
 			multiRateLimiter, err = addRateLimiter(ctx, multiRateLimiter, source.Name(), math.MaxUint32, time.Millisecond)
 		}
@@ -225,11 +221,18 @@ func (a *Agent) buildMultiRateLimiter(ctx context.Context, globalRateLimit int, 
 	return multiRateLimiter, err
 }
 
-func sourceRateLimitOrDefault(defaultRateLimit uint, sourceRateLimit uint) uint {
-	if sourceRateLimit > 0 {
-		return sourceRateLimit
+func resolveSourceRateLimit(sourceName string, defaultRateLimit uint, rateLimit *CustomRateLimit) (uint, time.Duration) {
+	rl := defaultRateLimit
+	duration := time.Second
+	if rateLimit != nil {
+		if sourceRateLimit, ok := rateLimit.Custom.Get(sourceName); ok && sourceRateLimit > 0 {
+			rl = sourceRateLimit
+			if sourceDuration, ok := rateLimit.CustomDuration.Get(sourceName); ok && sourceDuration > 0 {
+				duration = sourceDuration
+			}
+		}
 	}
-	return defaultRateLimit
+	return rl, duration
 }
 
 func addRateLimiter(ctx context.Context, multiRateLimiter *ratelimit.MultiLimiter, key string, maxCount uint, duration time.Duration) (*ratelimit.MultiLimiter, error) {
