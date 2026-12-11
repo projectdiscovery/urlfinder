@@ -56,6 +56,10 @@ func New(sourceNames, excludedSourceNames []string, useAllSources bool) *Agent {
 
 	if len(excludedSourceNames) > 0 {
 		for _, sourceName := range excludedSourceNames {
+			if AllSources[sourceName] == nil {
+				gologger.Warning().Msgf("There is no source with the name: %s", sourceName)
+				continue
+			}
 			delete(sources, sourceName)
 		}
 	}
@@ -96,7 +100,9 @@ func (a *Agent) KeepDateRangeSources() {
 // ContainsAny checks if any of the elements in s2 are in s1
 func ContainsAny[T comparable](s1, s2 []T) bool {
 	for _, a := range s2 {
-		return slices.Contains(s1, a)
+		if slices.Contains(s1, a) {
+			return true
+		}
 	}
 	return false
 }
@@ -165,7 +171,15 @@ func (a *Agent) EnumerateUrlsWithCtx(ctx context.Context, query string, proxy st
 		defer sess.Close()
 		sess.DateRange = enumerateOptions.dateRange
 
-		ctx, cancel := context.WithTimeoutCause(ctx, maxEnumTime, ErrMaxEnumTime)
+		// maxEnumTime <= 0 means no time limit for SDK callers; WithTimeoutCause
+		// would expire the context immediately and cut off every source.
+		// Branches are mutually exclusive so no CancelFunc is discarded.
+		var cancel context.CancelFunc
+		if maxEnumTime > 0 {
+			ctx, cancel = context.WithTimeoutCause(ctx, maxEnumTime, ErrMaxEnumTime)
+		} else {
+			ctx, cancel = context.WithCancel(ctx)
+		}
 
 		wg := &sync.WaitGroup{}
 		// Run each source in parallel on the target url

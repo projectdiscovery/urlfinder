@@ -3,6 +3,7 @@ package runner
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -69,10 +70,35 @@ func (options *Options) validateOptions() error {
 		return err
 	}
 
+	// an invalid proxy is otherwise only noticed inside session setup, where
+	// silent mode hides the warning: the run exits 0 with no urls, or a nil
+	// proxy URL makes requests go out direct
+	if options.Proxy != "" {
+		// do not echo options.Proxy in the error: it can carry credentials
+		proxyURL, err := url.Parse(options.Proxy)
+		if err != nil || proxyURL.Hostname() == "" {
+			return fmt.Errorf("invalid proxy, use scheme://host:port (http, https, socks5 or socks5h)")
+		}
+		switch proxyURL.Scheme {
+		case "http", "https", "socks5", "socks5h":
+		default:
+			return fmt.Errorf("unsupported proxy scheme %q, use http, https, socks5 or socks5h", proxyURL.Scheme)
+		}
+	}
+
 	sources := mapsutil.GetKeys(agent.AllSources)
 	for source := range options.RateLimits.AsMap() {
 		if !sliceutil.Contains(sources, source) {
 			return fmt.Errorf("invalid source %s specified in -rls flag", source)
+		}
+	}
+
+	// an unknown excluded source is always a typo: the delete in New misses
+	// and its warning is hidden in silent mode, so the source the user meant
+	// to leave out still runs
+	for _, source := range options.ExcludeSources {
+		if !sliceutil.Contains(sources, source) {
+			return fmt.Errorf("invalid source %s specified in -es flag", source)
 		}
 	}
 	return nil
