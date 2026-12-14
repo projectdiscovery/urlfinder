@@ -9,10 +9,10 @@ require (
 	github.com/pkg/errors v0.9.1
 	github.com/projectdiscovery/dnsx v1.3.1
 	github.com/projectdiscovery/fdmax v0.0.8
-	github.com/projectdiscovery/goflags v0.2.3
-	github.com/projectdiscovery/gologger v1.1.77
-	github.com/projectdiscovery/ratelimit v0.1.1
-	github.com/projectdiscovery/utils v0.11.17
+	github.com/projectdiscovery/goflags v0.2.5
+	github.com/projectdiscovery/gologger v1.1.79
+	github.com/projectdiscovery/ratelimit v0.1.3
+	github.com/projectdiscovery/utils v0.12.0
 	github.com/rs/xid v1.6.0
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/net v0.60.0
@@ -66,7 +66,7 @@ require (
 	github.com/projectdiscovery/blackrock v0.0.4 // indirect
 	github.com/projectdiscovery/cdncheck v1.4.0 // indirect
 	github.com/projectdiscovery/machineid v0.0.0-20250715113114-c77eb3567582 // indirect
-	github.com/projectdiscovery/retryabledns v1.0.121 // indirect
+	github.com/projectdiscovery/retryabledns v1.1.0 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/saintfish/chardet v0.0.0-20230101081208-5e3ef4b5456d // indirect
 	github.com/shirou/gopsutil/v4 v4.26.3 // indirect
