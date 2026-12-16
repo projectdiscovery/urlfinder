@@ -38,3 +38,37 @@ func normalizeQuery(query string) string {
 	}
 	return strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
 }
+
+// queryPathPrefix returns the path of input such as example.com/api, or ""
+// when the input names a whole host
+func queryPathPrefix(query string) string {
+	if net.ParseIP(query) != nil {
+		return ""
+	}
+	raw := query
+	if !strings.Contains(raw, "://") {
+		raw = "//" + raw
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Path == "/" {
+		return ""
+	}
+	return parsed.Path
+}
+
+// underPathPrefix reports whether rawURL is on host and under pathPrefix. Like
+// the CDX prefix match, it treats www.host as host and ignores case.
+func underPathPrefix(rawURL, host, pathPrefix string) bool {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	if trimWWW(strings.ToLower(parsed.Hostname())) != trimWWW(host) {
+		return false
+	}
+	return strings.HasPrefix(strings.ToLower(parsed.Path), strings.ToLower(pathPrefix))
+}
+
+func trimWWW(host string) string {
+	return strings.TrimPrefix(host, "www.")
+}

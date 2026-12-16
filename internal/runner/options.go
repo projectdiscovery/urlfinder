@@ -87,7 +87,7 @@ func ParseOptions() *Options {
 	flagSet.SetDescription(`A streamlined tool for discovering associated urls.`)
 
 	flagSet.CreateGroup("input", "Input",
-		flagSet.StringSliceVarP(&options.URLs, "list", "d", nil, "target domain / list to find urls for", goflags.FileCommaSeparatedStringSliceOptions),
+		flagSet.StringSliceVarP(&options.URLs, "list", "d", nil, "target domain / list to find urls for (example.com/api limits results to that path)", goflags.FileCommaSeparatedStringSliceOptions),
 	)
 
 	flagSet.CreateGroup("source", "Source",

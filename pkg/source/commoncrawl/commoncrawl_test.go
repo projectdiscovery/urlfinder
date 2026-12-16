@@ -324,7 +324,7 @@ func TestRunQueriesOnlyIndexesOverlappingDateRange(t *testing.T) {
 			want:      nil,
 		},
 		{
-			name:      "invalid range with an unparseable bound matches nothing",
+			name:      "invalid range with an unparsable bound matches nothing",
 			dateRange: session.DateRange{From: "2024-05"},
 			want:      nil,
 		},
@@ -415,4 +415,36 @@ func getURLsWithDateRange(t *testing.T, server *httptest.Server, dateRange sessi
 		}
 	}
 	return urls, errs
+}
+
+func TestGetURLsSendsPathPrefix(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		if query.Get("url") != "example.com/api" || query.Get("matchType") != "prefix" {
+			t.Errorf("url, matchType = %q, %q, want example.com/api, prefix", query.Get("url"), query.Get("matchType"))
+		}
+		if query.Get("showNumPages") == "true" {
+			_, _ = fmt.Fprint(w, `{"pages": 1, "pageSize": 1, "blocks": 1}`)
+			return
+		}
+		_, _ = fmt.Fprintln(w, "https://example.com/api/v1")
+	}))
+	defer server.Close()
+
+	ctx, src, sess := newTestSession(t, server, session.DateRange{})
+	sess.PathPrefix = "/api"
+	results := make(chan source.Result)
+	go func() {
+		src.getURLs(ctx, server.URL+"/CC-MAIN-test-index", "example.com", sess, results)
+		close(results)
+	}()
+	var urls []string
+	for result := range results {
+		if result.Type == source.Url {
+			urls = append(urls, result.Value)
+		}
+	}
+	if want := []string{"https://example.com/api/v1"}; !slices.Equal(urls, want) {
+		t.Fatalf("urls = %v, want %v", urls, want)
+	}
 }

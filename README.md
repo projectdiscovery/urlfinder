@@ -63,7 +63,7 @@ Usage:
 
 Flags:
 INPUT:
-   -d, -list string[]  target domain or list of domains
+   -d, -list string[]  target domain or list of domains (example.com/api limits results to that path)
 
 SOURCE:
    -s, -sources string[]           specific sources for discovery (e.g., -s alienvault,commoncrawl)
