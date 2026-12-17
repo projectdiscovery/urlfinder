@@ -102,7 +102,7 @@ func TestEnumerateSingleQueryAcceptsURLInput(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, input := range []string{"example.com", "https://example.com", "http://example.com:8080/path?q=1"} {
+	for _, input := range []string{"example.com", "https://example.com", "http://example.com:8080/?q=1"} {
 		runner := &Runner{
 			options:      &Options{Timeout: 5, MaxEnumerationTime: 1},
 			agent:        agent.New([]string{fake.Name()}, nil, false),
@@ -131,7 +131,7 @@ func TestEnumerateSingleQueryNormalizesHostForm(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, input := range []string{"Example.COM", "example.com.", "example.com:8080", "HTTPS://Example.COM.:8443/Path"} {
+	for _, input := range []string{"Example.COM", "example.com.", "example.com:8080", "HTTPS://Example.COM.:8443/"} {
 		runner := &Runner{
 			options:      &Options{Timeout: 5, MaxEnumerationTime: 1},
 			agent:        agent.New([]string{fake.Name()}, nil, false),

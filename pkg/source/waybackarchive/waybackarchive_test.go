@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -218,4 +219,23 @@ func TestRunKeepsURLsAsArchived(t *testing.T) {
 
 	urls, _ := run(t, server)
 	assertURLs(t, urls, archived...)
+}
+
+func TestPageURLScopesToPathPrefix(t *testing.T) {
+	src := &Source{baseURL: "https://cdx.test"}
+	for _, tt := range []struct {
+		pathPrefix, wantURL, wantMatchType string
+	}{
+		{"", "*.example.com/*", ""},
+		{"/api", "example.com/api", "prefix"},
+	} {
+		parsed, err := url.Parse(src.pageURL("example.com", tt.pathPrefix, "", session.DateRange{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		query := parsed.Query()
+		if query.Get("url") != tt.wantURL || query.Get("matchType") != tt.wantMatchType {
+			t.Errorf("pathPrefix %q: url, matchType = %q, %q, want %q, %q", tt.pathPrefix, query.Get("url"), query.Get("matchType"), tt.wantURL, tt.wantMatchType)
+		}
+	}
 }

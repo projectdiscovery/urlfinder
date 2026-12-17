@@ -38,3 +38,20 @@ func normalizeQuery(query string) string {
 	}
 	return strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
 }
+
+// queryPathPrefix returns the path of input such as example.com/api, or ""
+// when the input names a whole host
+func queryPathPrefix(query string) string {
+	if net.ParseIP(query) != nil {
+		return ""
+	}
+	raw := query
+	if !strings.Contains(raw, "://") {
+		raw = "//" + raw
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Path == "/" {
+		return ""
+	}
+	return parsed.Path
+}

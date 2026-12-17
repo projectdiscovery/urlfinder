@@ -125,8 +125,7 @@ func (r *Runner) EnumerateMultipleUrlsWithCtx(ctx context.Context, reader io.Rea
 		if errors.Is(err, ErrEmptyInput) {
 			continue
 		}
-		// also used to name the file under -output-dir
-		url = normalizeQuery(url)
+		host := normalizeQuery(url)
 
 		var file *os.File
 		// If the user has specified an output file, use that output file instead
@@ -144,7 +143,7 @@ func (r *Runner) EnumerateMultipleUrlsWithCtx(ctx context.Context, reader io.Rea
 
 			_ = file.Close()
 		} else if r.options.OutputDirectory != "" {
-			outputFile := path.Join(r.options.OutputDirectory, url)
+			outputFile := path.Join(r.options.OutputDirectory, host)
 			if r.options.JSON {
 				outputFile += ".json"
 			} else {

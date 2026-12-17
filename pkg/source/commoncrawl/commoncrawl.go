@@ -186,7 +186,12 @@ func (s *Source) getURLs(ctx context.Context, searchURL, rootURL string, sess *s
 		return
 	}
 	q := u.Query()
-	q.Set("url", "*."+rootURL)
+	if sess.PathPrefix == "" {
+		q.Set("url", "*."+rootURL)
+	} else {
+		q.Set("url", rootURL+sess.PathPrefix)
+		q.Set("matchType", "prefix")
+	}
 	// a collection can straddle a bound of the range, so trim its captures too
 	if from := sess.DateRange.From; from != "" {
 		q.Set("from", from)

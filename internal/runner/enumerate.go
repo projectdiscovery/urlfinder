@@ -34,12 +34,13 @@ func (r *Runner) EnumerateSingleQuery(query string, writers []io.Writer) error {
 
 // EnumerateSingleQueryWithCtx performs url enumeration against a single query
 func (r *Runner) EnumerateSingleQueryWithCtx(ctx context.Context, query string, writers []io.Writer) error {
+	pathPrefix := queryPathPrefix(query)
 	query = normalizeQuery(query)
-	gologger.Info().Msgf("Enumerating urls for %s\n", query)
+	gologger.Info().Msgf("Enumerating urls for %s%s\n", query, pathPrefix)
 
 	// Run the url enumeration
 	now := time.Now()
-	results := r.agent.EnumerateUrlsWithCtx(ctx, query, r.options.Proxy, r.options.RateLimit, r.options.Timeout, time.Duration(r.options.MaxEnumerationTime)*time.Minute, agent.WithCustomRateLimit(r.rateLimit), agent.WithDateRange(r.options.dateRange()))
+	results := r.agent.EnumerateUrlsWithCtx(ctx, query, r.options.Proxy, r.options.RateLimit, r.options.Timeout, time.Duration(r.options.MaxEnumerationTime)*time.Minute, agent.WithCustomRateLimit(r.rateLimit), agent.WithDateRange(r.options.dateRange()), agent.WithPathPrefix(pathPrefix))
 
 	wg := &sync.WaitGroup{}
 	wg.Add(1)

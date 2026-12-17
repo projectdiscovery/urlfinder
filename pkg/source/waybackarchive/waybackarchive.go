@@ -44,7 +44,7 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 
 		var resumeKey string
 		for {
-			pageURL := s.pageURL(rootUrl, resumeKey, sess.DateRange)
+			pageURL := s.pageURL(rootUrl, sess.PathPrefix, resumeKey, sess.DateRange)
 			lines, nextKey, err := s.fetchPageWithRetry(ctx, sess, pageURL)
 			if err != nil {
 				results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
@@ -75,13 +75,18 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 	return results
 }
 
-func (s *Source) pageURL(rootUrl, resumeKey string, dateRange session.DateRange) string {
+func (s *Source) pageURL(rootUrl, pathPrefix, resumeKey string, dateRange session.DateRange) string {
 	baseURL := defaultBaseURL
 	if s.baseURL != "" {
 		baseURL = s.baseURL
 	}
 	query := url.Values{}
-	query.Set("url", "*."+rootUrl+"/*")
+	if pathPrefix == "" {
+		query.Set("url", "*."+rootUrl+"/*")
+	} else {
+		query.Set("url", rootUrl+pathPrefix)
+		query.Set("matchType", "prefix")
+	}
 	query.Set("output", "json")
 	query.Set("fl", "original")
 	query.Set("collapse", "urlkey")

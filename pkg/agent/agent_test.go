@@ -273,3 +273,23 @@ func TestBuildMultiRateLimiterCustomDuration(t *testing.T) {
 		t.Fatalf("second Take returned after %v, want a refill after %v", elapsed, window)
 	}
 }
+
+func TestEnumerateKeepsOnlyURLsUnderPathPrefix(t *testing.T) {
+	src := &fakeSource{name: "list", emit: []string{
+		"https://example.com/api/v1",
+		"https://WWW.Example.com/API",
+		"https://example.com./api/v2",
+		"https://example.com/login",
+		"https://sub.example.com/api",
+	}}
+	a := &Agent{sources: []source.Source{src}}
+	var got []string
+	for result := range a.EnumerateUrlsWithCtx(context.Background(), "example.com", "", 0, 5, time.Minute, WithPathPrefix("/api")) {
+		if result.Type == source.Url {
+			got = append(got, result.Value)
+		}
+	}
+	if want := []string{"https://example.com/api/v1", "https://WWW.Example.com/API", "https://example.com./api/v2"}; !slices.Equal(got, want) {
+		t.Fatalf("urls = %v, want %v", got, want)
+	}
+}
