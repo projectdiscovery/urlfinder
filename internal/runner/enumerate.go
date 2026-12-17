@@ -77,11 +77,6 @@ func (r *Runner) EnumerateSingleQueryWithCtx(ctx context.Context, query string, 
 					gologger.Debug().Msgf("`%v` not in scope. skipping", url)
 					continue
 				}
-				// sources without a native prefix filter return the whole domain
-				if pathPrefix != "" && !underPathPrefix(url, query, pathPrefix) {
-					gologger.Debug().Msgf("`%v` not under %s. skipping", url, pathPrefix)
-					continue
-				}
 
 				if matchUrl := r.filterAndMatchUrl(url); matchUrl {
 					if r.options.extensionValidator != nil && !r.options.extensionValidator.ValidatePath(url) {

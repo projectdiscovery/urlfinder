@@ -30,7 +30,7 @@ type Session struct {
 	// DateRange is honored only by sources that implement source.DateRangeSource
 	DateRange DateRange
 	// PathPrefix, when set, limits results to the queried host under this path.
-	// Sources with a native prefix match use it; the runner filters the rest.
+	// Sources with a native prefix match use it; the agent filters the rest.
 	PathPrefix string
 }
 

@@ -197,6 +197,10 @@ func (a *Agent) EnumerateUrlsWithCtx(ctx context.Context, query string, proxy st
 			go func(src source.Source) {
 				ctxWithValue := context.WithValue(ctx, session.CtxSourceArg, src.Name())
 				for resp := range src.Run(ctxWithValue, query, sess) {
+					// sources without a native prefix match return the whole domain
+					if resp.Type == source.Url && sess.PathPrefix != "" && !underPathPrefix(resp.Value, query, sess.PathPrefix) {
+						continue
+					}
 					results <- resp
 				}
 				if errors.Is(context.Cause(ctx), ErrMaxEnumTime) {
