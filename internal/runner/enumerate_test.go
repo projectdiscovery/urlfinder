@@ -152,8 +152,8 @@ func TestEnumerateSingleQueryNormalizesHostForm(t *testing.T) {
 
 func TestNormalizeQueryKeepsIPv6(t *testing.T) {
 	for _, input := range []string{"2001:db8::1", "::1"} {
-		if got := normalizeQuery(input); got != input {
-			t.Errorf("normalizeQuery(%q) = %q", input, got)
+		if got, _ := splitQuery(input); got != input {
+			t.Errorf("splitQuery(%q) host = %q", input, got)
 		}
 	}
 }
@@ -173,8 +173,8 @@ func TestNormalizeQueryIPForms(t *testing.T) {
 		"1.2.3.4:8080":                "1.2.3.4",
 		"http://1.2.3.4:80/a":         "1.2.3.4",
 	} {
-		if got := normalizeQuery(input); got != want {
-			t.Errorf("normalizeQuery(%q) = %q, want %q", input, got, want)
+		if got, _ := splitQuery(input); got != want {
+			t.Errorf("splitQuery(%q) host = %q, want %q", input, got, want)
 		}
 	}
 }

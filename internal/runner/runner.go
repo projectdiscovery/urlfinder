@@ -125,7 +125,7 @@ func (r *Runner) EnumerateMultipleUrlsWithCtx(ctx context.Context, reader io.Rea
 		if errors.Is(err, ErrEmptyInput) {
 			continue
 		}
-		host := normalizeQuery(url)
+		host, _ := splitQuery(url)
 
 		var file *os.File
 		// If the user has specified an output file, use that output file instead
