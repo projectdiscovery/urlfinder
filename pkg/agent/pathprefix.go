@@ -8,6 +8,10 @@ import (
 // underPathPrefix reports whether rawURL is on host and under pathPrefix. Like
 // the CDX prefix match, it treats www.host and host. as host and ignores case.
 func underPathPrefix(rawURL, host, pathPrefix string) bool {
+	// Sources may emit URLs without a scheme, which url.Parse would read as a path.
+	if !strings.Contains(rawURL, "://") {
+		rawURL = "//" + rawURL
+	}
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
 		return false
