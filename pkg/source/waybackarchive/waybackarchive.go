@@ -42,33 +42,39 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 			close(results)
 		}(time.Now())
 
-		var resumeKey string
-		for {
-			pageURL := s.pageURL(rootUrl, sess.PathPrefix, resumeKey, sess.DateRange)
-			lines, nextKey, err := s.fetchPageWithRetry(ctx, sess, pageURL)
-			if err != nil {
-				results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
-				s.errors++
-				return
-			}
-			if nextKey != "" && nextKey == resumeKey {
-				results <- source.Result{Source: s.Name(), Type: source.Error, Error: fmt.Errorf("wayback returned the same resume key %q", nextKey)}
-				s.errors++
-				return
-			}
-
-			// emit only after the whole page is read, so a retried page never duplicates output
-			for _, line := range lines {
-				for _, extractedURL := range sess.Extractor.Extract(line) {
-					results <- source.Result{Source: s.Name(), Value: extractedURL, Reference: pageURL}
-					s.results++
+		hosts := []string{rootUrl}
+		if sess.PathPrefix != "" {
+			hosts = source.PathPrefixHosts(rootUrl)
+		}
+		for _, host := range hosts {
+			var resumeKey string
+			for {
+				pageURL := s.pageURL(host, sess.PathPrefix, resumeKey, sess.DateRange)
+				lines, nextKey, err := s.fetchPageWithRetry(ctx, sess, pageURL)
+				if err != nil {
+					results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
+					s.errors++
+					return
 				}
-			}
+				if nextKey != "" && nextKey == resumeKey {
+					results <- source.Result{Source: s.Name(), Type: source.Error, Error: fmt.Errorf("wayback returned the same resume key %q", nextKey)}
+					s.errors++
+					return
+				}
 
-			if nextKey == "" {
-				return
+				// emit only after the whole page is read, so a retried page never duplicates output
+				for _, line := range lines {
+					for _, extractedURL := range sess.Extractor.Extract(line) {
+						results <- source.Result{Source: s.Name(), Value: extractedURL, Reference: pageURL}
+						s.results++
+					}
+				}
+
+				if nextKey == "" {
+					break
+				}
+				resumeKey = nextKey
 			}
-			resumeKey = nextKey
 		}
 	}()
 

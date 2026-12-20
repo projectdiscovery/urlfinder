@@ -115,7 +115,16 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 				break
 			}
 			if apiURL, ok := searchIndexes[year]; ok {
-				s.getURLs(ctx, apiURL, rootUrl, sess, results)
+				hosts := []string{rootUrl}
+				if sess.PathPrefix != "" {
+					hosts = source.PathPrefixHosts(rootUrl)
+				}
+				for _, host := range hosts {
+					if ctx.Err() != nil {
+						break
+					}
+					s.getURLs(ctx, apiURL, host, sess, results)
+				}
 			}
 		}
 	}()
