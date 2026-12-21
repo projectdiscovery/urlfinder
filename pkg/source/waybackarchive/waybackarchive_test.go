@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -107,6 +107,11 @@ func run(t *testing.T, server *httptest.Server) (urls []string, errs int) {
 
 func runWithDateRange(t *testing.T, server *httptest.Server, dateRange session.DateRange) (urls []string, errs int) {
 	t.Helper()
+	return runWithPathPrefix(t, server, "example.com", "", dateRange)
+}
+
+func runWithPathPrefix(t *testing.T, server *httptest.Server, root, pathPrefix string, dateRange session.DateRange) (urls []string, errs int) {
+	t.Helper()
 	src := &Source{baseURL: server.URL, retryDelay: time.Millisecond}
 	ctx := context.WithValue(context.Background(), session.CtxSourceArg, src.Name())
 	limiter, err := ratelimit.NewMultiLimiter(ctx, &ratelimit.Options{
@@ -123,9 +128,9 @@ func runWithDateRange(t *testing.T, server *httptest.Server, dateRange session.D
 	if err != nil {
 		t.Fatalf("failed to create a URL extractor: %v", err)
 	}
-	sess := &session.Session{Client: server.Client(), Extractor: urlExtractor, MultiRateLimiter: limiter, DateRange: dateRange}
+	sess := &session.Session{Client: server.Client(), Extractor: urlExtractor, MultiRateLimiter: limiter, DateRange: dateRange, PathPrefix: pathPrefix}
 
-	for result := range src.Run(ctx, "example.com", sess) {
+	for result := range src.Run(ctx, root, sess) {
 		switch result.Type {
 		case source.Url:
 			urls = append(urls, result.Value)
@@ -241,69 +246,41 @@ func TestPageURLScopesToPathPrefix(t *testing.T) {
 	}
 }
 
-func TestRunQueriesBothHostFormsForPathPrefix(t *testing.T) {
-	for _, tt := range []struct {
-		name, root string
-		hosts      []string
-	}{
-		{"bare host also queries www", "example.com", []string{"example.com", "www.example.com"}},
-		{"www host also queries bare", "www.example.com", []string{"www.example.com", "example.com"}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			var queried []string
+func TestRunPrefixQueryCoversBareAndWWWHosts(t *testing.T) {
+	for _, root := range []string{"example.com", "www.example.com"} {
+		t.Run(root, func(t *testing.T) {
+			var mu sync.Mutex
+			queried := make(map[string]int)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				query := r.URL.Query()
 				if query.Get("matchType") != "prefix" {
 					t.Errorf("matchType = %q, want prefix", query.Get("matchType"))
 				}
+				hostURL := query.Get("url")
 				if query.Get("resumeKey") == "" {
-					queried = append(queried, query.Get("url"))
-					_, _ = fmt.Fprint(w, cdxPage("key-1", "https://"+query.Get("url")+"/v1"))
+					mu.Lock()
+					queried[hostURL]++
+					mu.Unlock()
+					_, _ = fmt.Fprint(w, cdxPage("next-"+hostURL, "https://"+hostURL+"/v1"))
 					return
 				}
-				_, _ = fmt.Fprint(w, cdxPage("", "https://"+query.Get("url")+"/v2"))
+				_, _ = fmt.Fprint(w, cdxPage("", "https://"+hostURL+"/v2"))
 			}))
 			defer server.Close()
 
-			src := &Source{baseURL: server.URL, retryDelay: time.Millisecond}
-			ctx := context.WithValue(context.Background(), session.CtxSourceArg, src.Name())
-			limiter, err := ratelimit.NewMultiLimiter(ctx, &ratelimit.Options{
-				Key:         src.Name(),
-				IsUnlimited: true,
-				MaxCount:    math.MaxUint32,
-				Duration:    time.Millisecond,
-			})
-			if err != nil {
-				t.Fatal(err)
+			urls, errs := runWithPathPrefix(t, server, root, "/api", session.DateRange{})
+			if errs != 0 {
+				t.Fatalf("errors = %d, want 0", errs)
 			}
-			t.Cleanup(func() { limiter.Stop() })
-			urlExtractor, err := extractor.NewRegexUrlExtractor("example.com")
-			if err != nil {
-				t.Fatal(err)
+			if queried["example.com/api"] != 1 || queried["www.example.com/api"] != 1 || len(queried) != 2 {
+				t.Fatalf("queried = %v, want one query each for example.com/api and www.example.com/api", queried)
 			}
-			sess := &session.Session{Client: server.Client(), Extractor: urlExtractor, MultiRateLimiter: limiter, PathPrefix: "/api"}
-
-			var got []string
-			for result := range src.Run(ctx, tt.root, sess) {
-				switch result.Type {
-				case source.Url:
-					got = append(got, result.Value)
-				case source.Error:
-					t.Fatalf("unexpected error: %v", result.Error)
-				}
-			}
-			if want := []string{tt.hosts[0] + "/api", tt.hosts[1] + "/api"}; !slices.Equal(queried, want) {
-				t.Errorf("queried urls = %v, want %v", queried, want)
-			}
-			want := []string{
-				"https://" + tt.hosts[0] + "/api/v1",
-				"https://" + tt.hosts[0] + "/api/v2",
-				"https://" + tt.hosts[1] + "/api/v1",
-				"https://" + tt.hosts[1] + "/api/v2",
-			}
-			if !slices.Equal(got, want) {
-				t.Errorf("urls = %v, want %v", got, want)
-			}
+			assertURLs(t, urls,
+				"https://example.com/api/v1",
+				"https://example.com/api/v2",
+				"https://www.example.com/api/v1",
+				"https://www.example.com/api/v2",
+			)
 		})
 	}
 }

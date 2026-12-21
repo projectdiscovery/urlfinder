@@ -418,99 +418,44 @@ func getURLsWithDateRange(t *testing.T, server *httptest.Server, dateRange sessi
 }
 
 func TestGetURLsSendsPathPrefix(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		query := r.URL.Query()
-		if query.Get("url") != "example.com/api" || query.Get("matchType") != "prefix" {
-			t.Errorf("url, matchType = %q, %q, want example.com/api, prefix", query.Get("url"), query.Get("matchType"))
-		}
-		if query.Get("showNumPages") == "true" {
-			_, _ = fmt.Fprint(w, `{"pages": 1, "pageSize": 1, "blocks": 1}`)
-			return
-		}
-		_, _ = fmt.Fprintln(w, "https://example.com/api/v1")
-	}))
-	defer server.Close()
-
-	ctx, src, sess := newTestSession(t, server, session.DateRange{})
-	sess.PathPrefix = "/api"
-	results := make(chan source.Result)
-	go func() {
-		src.getURLs(ctx, server.URL+"/CC-MAIN-test-index", "example.com", sess, results)
-		close(results)
-	}()
-	var urls []string
-	for result := range results {
-		if result.Type == source.Url {
-			urls = append(urls, result.Value)
-		}
-	}
-	if want := []string{"https://example.com/api/v1"}; !slices.Equal(urls, want) {
-		t.Fatalf("urls = %v, want %v", urls, want)
-	}
-}
-
-func TestRunQueriesBothHostFormsForPathPrefix(t *testing.T) {
-	oldIndexURL, oldYear := indexURL, year
-	year = 2024
-	t.Cleanup(func() { indexURL, year = oldIndexURL, oldYear })
-
-	for _, tt := range []struct {
-		name, root string
-		hosts      []string
-	}{
-		{"bare host also queries www", "example.com", []string{"example.com", "www.example.com"}},
-		{"www host also queries bare", "www.example.com", []string{"www.example.com", "example.com"}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
+	for _, root := range []string{"example.com", "www.example.com"} {
+		t.Run(root, func(t *testing.T) {
 			var mu sync.Mutex
-			var queried []string
-			var server *httptest.Server
-			server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/collinfo.json" {
-					_, _ = fmt.Fprintf(w, `[{"id":"CC-MAIN-2024-30","cdx-api":%q,"from":"2024-07-12T00:00:00","to":"2024-07-26T00:00:00"}]`, server.URL+"/CC-MAIN-2024-30-index")
-					return
-				}
+			queried := make(map[string]int)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				query := r.URL.Query()
 				if query.Get("matchType") != "prefix" {
 					t.Errorf("matchType = %q, want prefix", query.Get("matchType"))
 				}
 				if query.Get("showNumPages") == "true" {
 					mu.Lock()
-					queried = append(queried, query.Get("url"))
+					queried[query.Get("url")]++
 					mu.Unlock()
-					_, _ = fmt.Fprint(w, `{"pages": 2, "pageSize": 1, "blocks": 2}`)
+					_, _ = fmt.Fprint(w, `{"pages": 1, "pageSize": 1, "blocks": 1}`)
 					return
 				}
-				_, _ = fmt.Fprintln(w, "https://"+query.Get("url")+"/v"+query.Get("page"))
+				_, _ = fmt.Fprintln(w, "https://"+query.Get("url")+"/v1")
 			}))
 			defer server.Close()
-			indexURL = server.URL + "/collinfo.json"
 
 			ctx, src, sess := newTestSession(t, server, session.DateRange{})
 			sess.PathPrefix = "/api"
-			var got []string
-			for result := range src.Run(ctx, tt.root, sess) {
-				switch result.Type {
-				case source.Url:
-					got = append(got, result.Value)
-				case source.Error:
-					t.Fatalf("unexpected error: %v", result.Error)
+			results := make(chan source.Result)
+			go func() {
+				src.getURLs(ctx, server.URL+"/CC-MAIN-test-index", root, sess, results)
+				close(results)
+			}()
+			var urls []string
+			for result := range results {
+				if result.Type == source.Url {
+					urls = append(urls, result.Value)
 				}
 			}
-			mu.Lock()
-			gotQueried := append([]string(nil), queried...)
-			mu.Unlock()
-			if want := []string{tt.hosts[0] + "/api", tt.hosts[1] + "/api"}; !slices.Equal(gotQueried, want) {
-				t.Errorf("queried urls = %v, want %v", gotQueried, want)
+			if queried["example.com/api"] != 1 || queried["www.example.com/api"] != 1 || len(queried) != 2 {
+				t.Fatalf("queried = %v, want one query each for example.com/api and www.example.com/api", queried)
 			}
-			want := []string{
-				"https://" + tt.hosts[0] + "/api/v0",
-				"https://" + tt.hosts[0] + "/api/v1",
-				"https://" + tt.hosts[1] + "/api/v0",
-				"https://" + tt.hosts[1] + "/api/v1",
-			}
-			if !slices.Equal(got, want) {
-				t.Errorf("urls = %v, want %v", got, want)
+			if want := []string{"https://example.com/api/v1", "https://www.example.com/api/v1"}; !slices.Equal(urls, want) {
+				t.Fatalf("urls = %v, want %v", urls, want)
 			}
 		})
 	}

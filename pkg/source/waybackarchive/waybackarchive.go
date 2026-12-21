@@ -54,12 +54,12 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 				if err != nil {
 					results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
 					s.errors++
-					return
+					break
 				}
 				if nextKey != "" && nextKey == resumeKey {
 					results <- source.Result{Source: s.Name(), Type: source.Error, Error: fmt.Errorf("wayback returned the same resume key %q", nextKey)}
 					s.errors++
-					return
+					break
 				}
 
 				// emit only after the whole page is read, so a retried page never duplicates output
