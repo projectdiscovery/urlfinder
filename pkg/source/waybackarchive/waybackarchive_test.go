@@ -112,9 +112,14 @@ func runWithDateRange(t *testing.T, server *httptest.Server, dateRange session.D
 
 func runWithPathPrefix(t *testing.T, server *httptest.Server, root, pathPrefix string, dateRange session.DateRange) (urls []string, errs int) {
 	t.Helper()
+	return runWithContext(t, context.Background(), server, root, pathPrefix, dateRange)
+}
+
+func runWithContext(t *testing.T, parent context.Context, server *httptest.Server, root, pathPrefix string, dateRange session.DateRange) (urls []string, errs int) {
+	t.Helper()
 	src := &Source{baseURL: server.URL, retryDelay: time.Millisecond}
-	ctx := context.WithValue(context.Background(), session.CtxSourceArg, src.Name())
-	limiter, err := ratelimit.NewMultiLimiter(ctx, &ratelimit.Options{
+	ctx := context.WithValue(parent, session.CtxSourceArg, src.Name())
+	limiter, err := ratelimit.NewMultiLimiter(context.WithValue(context.Background(), session.CtxSourceArg, src.Name()), &ratelimit.Options{
 		Key:         src.Name(),
 		IsUnlimited: true,
 		MaxCount:    math.MaxUint32,
@@ -247,7 +252,7 @@ func TestPageURLScopesToPathPrefix(t *testing.T) {
 }
 
 func TestRunPrefixQueryCoversBareAndWWWHosts(t *testing.T) {
-	for _, root := range []string{"example.com", "www.example.com"} {
+	for _, root := range []string{"example.com", "www.example.com", "WWW.Example.com"} {
 		t.Run(root, func(t *testing.T) {
 			var mu sync.Mutex
 			queried := make(map[string]int)
@@ -282,5 +287,52 @@ func TestRunPrefixQueryCoversBareAndWWWHosts(t *testing.T) {
 				"https://www.example.com/api/v2",
 			)
 		})
+	}
+}
+
+func TestRunStopsHostsOnCancelledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		cancel()
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+
+	urls, errs := runWithContext(t, ctx, server, "example.com", "/api", session.DateRange{})
+	assertURLs(t, urls)
+	if errs != 1 {
+		t.Fatalf("errors = %d, want 1 for the cancelled host", errs)
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("requests = %d, want 1", got)
+	}
+}
+
+func TestRunFirstHostErrorStillQueriesSecondHost(t *testing.T) {
+	var mu sync.Mutex
+	queried := make(map[string]int)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hostURL := r.URL.Query().Get("url")
+		mu.Lock()
+		queried[hostURL]++
+		mu.Unlock()
+		if hostURL == "example.com/api" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = fmt.Fprint(w, cdxPage("", "https://www.example.com/api/v1"))
+	}))
+	defer server.Close()
+
+	urls, errs := runWithPathPrefix(t, server, "example.com", "/api", session.DateRange{})
+	assertURLs(t, urls, "https://www.example.com/api/v1")
+	if errs != 1 {
+		t.Fatalf("errors = %d, want 1", errs)
+	}
+	if queried["example.com/api"] == 0 || queried["www.example.com/api"] == 0 || len(queried) != 2 {
+		t.Fatalf("queried = %v, want both example.com/api and www.example.com/api", queried)
 	}
 }

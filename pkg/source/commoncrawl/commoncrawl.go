@@ -190,7 +190,10 @@ func (s *Source) getURLs(ctx context.Context, searchURL, rootURL string, sess *s
 		hosts = source.PathPrefixHosts(rootURL)
 	}
 	baseQuery := u.RawQuery
-	for _, host := range hosts {
+	for i, host := range hosts {
+		if i > 0 && ctx.Err() != nil {
+			return
+		}
 		u.RawQuery = baseQuery
 		q := u.Query()
 		if sess.PathPrefix == "" {
