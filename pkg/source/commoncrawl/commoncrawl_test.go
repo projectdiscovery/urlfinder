@@ -324,7 +324,7 @@ func TestRunQueriesOnlyIndexesOverlappingDateRange(t *testing.T) {
 			want:      nil,
 		},
 		{
-			name:      "invalid range with an unparseable bound matches nothing",
+			name:      "invalid range with an unparsable bound matches nothing",
 			dateRange: session.DateRange{From: "2024-05"},
 			want:      nil,
 		},
@@ -378,9 +378,14 @@ func getURLs(t *testing.T, server *httptest.Server) (urls []string, errs int) {
 
 func newTestSession(t *testing.T, server *httptest.Server, dateRange session.DateRange) (context.Context, *Source, *session.Session) {
 	t.Helper()
+	return newTestSessionWithContext(t, context.Background(), server, dateRange)
+}
+
+func newTestSessionWithContext(t *testing.T, parent context.Context, server *httptest.Server, dateRange session.DateRange) (context.Context, *Source, *session.Session) {
+	t.Helper()
 	src := &Source{retryDelay: time.Millisecond}
-	ctx := context.WithValue(context.Background(), session.CtxSourceArg, src.Name())
-	limiter, err := ratelimit.NewMultiLimiter(ctx, &ratelimit.Options{
+	ctx := context.WithValue(parent, session.CtxSourceArg, src.Name())
+	limiter, err := ratelimit.NewMultiLimiter(context.WithValue(context.Background(), session.CtxSourceArg, src.Name()), &ratelimit.Options{
 		Key:         src.Name(),
 		IsUnlimited: true,
 		MaxCount:    math.MaxUint32,
@@ -415,4 +420,137 @@ func getURLsWithDateRange(t *testing.T, server *httptest.Server, dateRange sessi
 		}
 	}
 	return urls, errs
+}
+
+func TestGetURLsSendsPathPrefix(t *testing.T) {
+	for _, root := range []string{"example.com", "www.example.com", "WWW.Example.com"} {
+		t.Run(root, func(t *testing.T) {
+			var mu sync.Mutex
+			queried := make(map[string]int)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				query := r.URL.Query()
+				if query.Get("matchType") != "prefix" {
+					t.Errorf("matchType = %q, want prefix", query.Get("matchType"))
+				}
+				if query.Get("showNumPages") == "true" {
+					mu.Lock()
+					queried[query.Get("url")]++
+					mu.Unlock()
+					_, _ = fmt.Fprint(w, `{"pages": 1, "pageSize": 1, "blocks": 1}`)
+					return
+				}
+				_, _ = fmt.Fprintln(w, "https://"+query.Get("url")+"/v1")
+			}))
+			defer server.Close()
+
+			ctx, src, sess := newTestSession(t, server, session.DateRange{})
+			sess.PathPrefix = "/api"
+			results := make(chan source.Result)
+			go func() {
+				src.getURLs(ctx, server.URL+"/CC-MAIN-test-index", root, sess, results)
+				close(results)
+			}()
+			var urls []string
+			for result := range results {
+				if result.Type == source.Url {
+					urls = append(urls, result.Value)
+				}
+			}
+			if queried["example.com/api"] != 1 || queried["www.example.com/api"] != 1 || len(queried) != 2 {
+				t.Fatalf("queried = %v, want one query each for example.com/api and www.example.com/api", queried)
+			}
+			if want := []string{"https://example.com/api/v1", "https://www.example.com/api/v1"}; !slices.Equal(urls, want) {
+				t.Fatalf("urls = %v, want %v", urls, want)
+			}
+		})
+	}
+}
+
+func TestGetURLsStopsHostsOnCancelledContext(t *testing.T) {
+	parent, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		cancel()
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+
+	ctx, src, sess := newTestSessionWithContext(t, parent, server, session.DateRange{})
+	sess.PathPrefix = "/api"
+	results := make(chan source.Result)
+	go func() {
+		src.getURLs(ctx, server.URL+"/CC-MAIN-test-index", "example.com", sess, results)
+		close(results)
+	}()
+	var urls []string
+	var errs int
+	for result := range results {
+		switch result.Type {
+		case source.Url:
+			urls = append(urls, result.Value)
+		case source.Error:
+			errs++
+		}
+	}
+	if len(urls) != 0 || errs != 1 {
+		t.Fatalf("urls = %v, errors = %d, want no urls and 1 error", urls, errs)
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("requests = %d, want 1", got)
+	}
+}
+
+func TestGetURLsFirstHostErrorStillQueriesSecondHost(t *testing.T) {
+	var mu sync.Mutex
+	queried := make(map[string]int)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		hostURL := query.Get("url")
+		if query.Get("showNumPages") == "true" {
+			mu.Lock()
+			queried[hostURL]++
+			mu.Unlock()
+			if hostURL == "example.com/api" {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			_, _ = fmt.Fprint(w, `{"pages": 1, "pageSize": 1, "blocks": 1}`)
+			return
+		}
+		_, _ = fmt.Fprintln(w, "https://"+hostURL+"/v1")
+	}))
+	defer server.Close()
+
+	ctx, src, sess := newTestSession(t, server, session.DateRange{})
+	sess.PathPrefix = "/api"
+	results := make(chan source.Result)
+	go func() {
+		src.getURLs(ctx, server.URL+"/CC-MAIN-test-index", "example.com", sess, results)
+		close(results)
+	}()
+	var urls []string
+	var errs int
+	for result := range results {
+		switch result.Type {
+		case source.Url:
+			urls = append(urls, result.Value)
+		case source.Error:
+			errs++
+		}
+	}
+	if errs != 1 {
+		t.Fatalf("errors = %d, want 1", errs)
+	}
+	mu.Lock()
+	first, second := queried["example.com/api"], queried["www.example.com/api"]
+	queriedCount := len(queried)
+	mu.Unlock()
+	if first == 0 || second == 0 || queriedCount != 2 {
+		t.Fatalf("queried = %v, want both example.com/api and www.example.com/api", queried)
+	}
+	if want := []string{"https://www.example.com/api/v1"}; !slices.Equal(urls, want) {
+		t.Fatalf("urls = %v, want %v", urls, want)
+	}
 }

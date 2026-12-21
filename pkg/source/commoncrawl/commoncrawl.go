@@ -185,29 +185,45 @@ func (s *Source) getURLs(ctx context.Context, searchURL, rootURL string, sess *s
 		s.errors++
 		return
 	}
-	q := u.Query()
-	q.Set("url", "*."+rootURL)
-	// a collection can straddle a bound of the range, so trim its captures too
-	if from := sess.DateRange.From; from != "" {
-		q.Set("from", from)
+	hosts := []string{rootURL}
+	if sess.PathPrefix != "" {
+		hosts = source.PathPrefixHosts(rootURL)
 	}
-	if to := sess.DateRange.To; to != "" {
-		q.Set("to", to)
-	}
+	baseQuery := u.RawQuery
+	for i, host := range hosts {
+		if i > 0 && ctx.Err() != nil {
+			return
+		}
+		u.RawQuery = baseQuery
+		q := u.Query()
+		if sess.PathPrefix == "" {
+			q.Set("url", "*."+host)
+		} else {
+			q.Set("url", host+sess.PathPrefix)
+			q.Set("matchType", "prefix")
+		}
+		// a collection can straddle a bound of the range, so trim its captures too
+		if from := sess.DateRange.From; from != "" {
+			q.Set("from", from)
+		}
+		if to := sess.DateRange.To; to != "" {
+			q.Set("to", to)
+		}
 
-	// the index server returns only the first page unless one is requested
-	pages, err := s.numPages(ctx, u, q, sess)
-	if err != nil {
-		results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
-		s.errors++
-		return
-	}
-	q.Set("output", "text")
-	q.Set("fl", "url")
-	for page := 0; page < pages && ctx.Err() == nil; page++ {
-		q.Set("page", strconv.Itoa(page))
-		u.RawQuery = q.Encode()
-		s.getPage(ctx, u.String(), sess, results)
+		// the index server returns only the first page unless one is requested
+		pages, err := s.numPages(ctx, u, q, sess)
+		if err != nil {
+			results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
+			s.errors++
+			continue
+		}
+		q.Set("output", "text")
+		q.Set("fl", "url")
+		for page := 0; page < pages && ctx.Err() == nil; page++ {
+			q.Set("page", strconv.Itoa(page))
+			u.RawQuery = q.Encode()
+			s.getPage(ctx, u.String(), sess, results)
+		}
 	}
 }
 

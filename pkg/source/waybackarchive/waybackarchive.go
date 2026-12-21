@@ -42,46 +42,60 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 			close(results)
 		}(time.Now())
 
-		var resumeKey string
-		for {
-			pageURL := s.pageURL(rootUrl, resumeKey, sess.DateRange)
-			lines, nextKey, err := s.fetchPageWithRetry(ctx, sess, pageURL)
-			if err != nil {
-				results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
-				s.errors++
+		hosts := []string{rootUrl}
+		if sess.PathPrefix != "" {
+			hosts = source.PathPrefixHosts(rootUrl)
+		}
+		for i, host := range hosts {
+			if i > 0 && ctx.Err() != nil {
 				return
 			}
-			if nextKey != "" && nextKey == resumeKey {
-				results <- source.Result{Source: s.Name(), Type: source.Error, Error: fmt.Errorf("wayback returned the same resume key %q", nextKey)}
-				s.errors++
-				return
-			}
-
-			// emit only after the whole page is read, so a retried page never duplicates output
-			for _, line := range lines {
-				for _, extractedURL := range sess.Extractor.Extract(line) {
-					results <- source.Result{Source: s.Name(), Value: extractedURL, Reference: pageURL}
-					s.results++
+			var resumeKey string
+			for {
+				pageURL := s.pageURL(host, sess.PathPrefix, resumeKey, sess.DateRange)
+				lines, nextKey, err := s.fetchPageWithRetry(ctx, sess, pageURL)
+				if err != nil {
+					results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
+					s.errors++
+					break
 				}
-			}
+				if nextKey != "" && nextKey == resumeKey {
+					results <- source.Result{Source: s.Name(), Type: source.Error, Error: fmt.Errorf("wayback returned the same resume key %q", nextKey)}
+					s.errors++
+					break
+				}
 
-			if nextKey == "" {
-				return
+				// emit only after the whole page is read, so a retried page never duplicates output
+				for _, line := range lines {
+					for _, extractedURL := range sess.Extractor.Extract(line) {
+						results <- source.Result{Source: s.Name(), Value: extractedURL, Reference: pageURL}
+						s.results++
+					}
+				}
+
+				if nextKey == "" {
+					break
+				}
+				resumeKey = nextKey
 			}
-			resumeKey = nextKey
 		}
 	}()
 
 	return results
 }
 
-func (s *Source) pageURL(rootUrl, resumeKey string, dateRange session.DateRange) string {
+func (s *Source) pageURL(rootUrl, pathPrefix, resumeKey string, dateRange session.DateRange) string {
 	baseURL := defaultBaseURL
 	if s.baseURL != "" {
 		baseURL = s.baseURL
 	}
 	query := url.Values{}
-	query.Set("url", "*."+rootUrl+"/*")
+	if pathPrefix == "" {
+		query.Set("url", "*."+rootUrl+"/*")
+	} else {
+		query.Set("url", rootUrl+pathPrefix)
+		query.Set("matchType", "prefix")
+	}
 	query.Set("output", "json")
 	query.Set("fl", "original")
 	query.Set("collapse", "urlkey")

@@ -29,6 +29,9 @@ type Session struct {
 	MultiRateLimiter *ratelimit.MultiLimiter
 	// DateRange is honored only by sources that implement source.DateRangeSource
 	DateRange DateRange
+	// PathPrefix, when set, limits results to the queried host under this path.
+	// Sources with a native prefix match use it; the agent filters the rest.
+	PathPrefix string
 }
 
 // BasicAuth request's Authorization header

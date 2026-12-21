@@ -115,6 +115,7 @@ type CustomRateLimit struct {
 type EnumerationOptions struct {
 	customRateLimiter *CustomRateLimit
 	dateRange         session.DateRange
+	pathPrefix        string
 }
 
 type EnumerateOption func(opts *EnumerationOptions)
@@ -128,6 +129,13 @@ func WithCustomRateLimit(crl *CustomRateLimit) EnumerateOption {
 func WithDateRange(dateRange session.DateRange) EnumerateOption {
 	return func(opts *EnumerationOptions) {
 		opts.dateRange = dateRange
+	}
+}
+
+// WithPathPrefix limits results to URLs under pathPrefix on the queried host
+func WithPathPrefix(pathPrefix string) EnumerateOption {
+	return func(opts *EnumerationOptions) {
+		opts.pathPrefix = pathPrefix
 	}
 }
 
@@ -170,6 +178,7 @@ func (a *Agent) EnumerateUrlsWithCtx(ctx context.Context, query string, proxy st
 		}
 		defer sess.Close()
 		sess.DateRange = enumerateOptions.dateRange
+		sess.PathPrefix = enumerateOptions.pathPrefix
 
 		// maxEnumTime <= 0 means no time limit for SDK callers; WithTimeoutCause
 		// would expire the context immediately and cut off every source.
@@ -188,6 +197,10 @@ func (a *Agent) EnumerateUrlsWithCtx(ctx context.Context, query string, proxy st
 			go func(src source.Source) {
 				ctxWithValue := context.WithValue(ctx, session.CtxSourceArg, src.Name())
 				for resp := range src.Run(ctxWithValue, query, sess) {
+					// sources without a native prefix match return the whole domain
+					if resp.Type == source.Url && sess.PathPrefix != "" && !underPathPrefix(resp.Value, query, sess.PathPrefix) {
+						continue
+					}
 					results <- resp
 				}
 				if errors.Is(context.Cause(ctx), ErrMaxEnumTime) {
