@@ -52,7 +52,7 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 			}
 			var resumeKey string
 			for {
-				pageURL := s.pageURL(host, sess.PathPrefix, resumeKey, sess.DateRange)
+				pageURL := s.pageURL(host, sess.PathPrefix, resumeKey, sess.DateRange, sess.StatusCodes)
 				lines, nextKey, err := s.fetchPageWithRetry(ctx, sess, pageURL)
 				if err != nil {
 					results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
@@ -84,7 +84,7 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 	return results
 }
 
-func (s *Source) pageURL(rootUrl, pathPrefix, resumeKey string, dateRange session.DateRange) string {
+func (s *Source) pageURL(rootUrl, pathPrefix, resumeKey string, dateRange session.DateRange, statusCodes session.StatusCodes) string {
 	baseURL := defaultBaseURL
 	if s.baseURL != "" {
 		baseURL = s.baseURL
@@ -103,6 +103,9 @@ func (s *Source) pageURL(rootUrl, pathPrefix, resumeKey string, dateRange sessio
 	query.Set("showResumeKey", "true")
 	if resumeKey != "" {
 		query.Set("resumeKey", resumeKey)
+	}
+	for _, filter := range statusCodes.CDXFilters("statuscode", "") {
+		query.Add("filter", filter)
 	}
 	if dateRange.From != "" {
 		query.Set("from", dateRange.From)
@@ -198,6 +201,8 @@ func (s *Source) NeedsKey() bool {
 }
 
 func (s *Source) SupportsDateRange() {}
+
+func (s *Source) SupportsStatusCodes() {}
 
 func (s *Source) AddApiKeys(_ []string) {
 	// no key needed

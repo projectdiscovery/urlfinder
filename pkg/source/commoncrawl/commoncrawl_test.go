@@ -149,6 +149,37 @@ func TestGetURLsSendsDateRange(t *testing.T) {
 	}
 }
 
+func TestGetURLsSendsStatusCodeFilters(t *testing.T) {
+	var pagesWithFilter int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		if query.Get("showNumPages") == "true" {
+			_, _ = fmt.Fprint(w, `{"pages": 1, "pageSize": 1, "blocks": 1}`)
+			return
+		}
+		if want := []string{"!~status:^(404)$"}; slices.Equal(query["filter"], want) {
+			pagesWithFilter++
+		} else {
+			t.Errorf("filter = %q, want %q", query["filter"], want)
+		}
+		_, _ = fmt.Fprintln(w, "https://example.com/a")
+	}))
+	defer server.Close()
+
+	ctx, src, sess := newTestSession(t, server, session.DateRange{})
+	sess.StatusCodes = session.StatusCodes{Filter: []string{"404"}}
+	results := make(chan source.Result)
+	go func() {
+		src.getURLs(ctx, server.URL+"/CC-MAIN-test-index", "example.com", sess, results)
+		close(results)
+	}()
+	for range results {
+	}
+	if pagesWithFilter != 1 {
+		t.Fatalf("pages fetched with the filter = %d, want 1", pagesWithFilter)
+	}
+}
+
 func TestSearchYears(t *testing.T) {
 	current := strconv.Itoa(year)
 	tests := []struct {

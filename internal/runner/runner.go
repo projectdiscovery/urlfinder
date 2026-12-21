@@ -84,6 +84,9 @@ func (r *Runner) initializeAgent() {
 	if r.options.dateRange().IsSet() {
 		r.agent.KeepDateRangeSources()
 	}
+	if r.options.statusCodes().IsSet() {
+		r.agent.KeepStatusCodeSources()
+	}
 
 }
 
