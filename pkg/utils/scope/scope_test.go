@@ -115,3 +115,40 @@ func TestGetDomainRDNandDN(t *testing.T) {
 	require.Equal(t, "projectdiscovery.io", rdn, "could not get correct rdn")
 	require.Equal(t, "projectdiscovery", dn, "could not get correct dn")
 }
+
+func TestValidateDNSZonedIPv6AndCustomScope(t *testing.T) {
+	t.Run("zoned IPv6 does not spoof rdn or dn scope", func(t *testing.T) {
+		for _, field := range []string{"rdn", "dn"} {
+			manager, err := NewManager(nil, nil, field, false)
+			require.NoError(t, err)
+
+			parsed, err := urlutil.Parse("http://[::1%25.example.com]/")
+			require.NoError(t, err)
+			validated, err := manager.Validate(parsed.URL, "example.com")
+			require.NoError(t, err)
+			require.False(t, validated, "field=%s allowed zoned IPv6 %q", field, parsed.URL.Hostname())
+		}
+	})
+
+	t.Run("custom regex strips IPv6 zone identifier", func(t *testing.T) {
+		manager, err := NewManager(nil, nil, `\.example\.com$`, false)
+		require.NoError(t, err)
+
+		parsed, err := urlutil.Parse("http://[::1%25.example.com]/")
+		require.NoError(t, err)
+		validated, err := manager.Validate(parsed.URL, "example.com")
+		require.NoError(t, err)
+		require.False(t, validated, "custom regex matched zoned IPv6 %q", parsed.URL.Hostname())
+	})
+
+	t.Run("custom regex does not fall through for IP matching rootHostname", func(t *testing.T) {
+		manager, err := NewManager(nil, nil, `^api\.example\.com$`, false)
+		require.NoError(t, err)
+
+		parsed, err := urlutil.Parse("http://127.0.0.1/")
+		require.NoError(t, err)
+		validated, err := manager.Validate(parsed.URL, "127.0.0.1")
+		require.NoError(t, err)
+		require.False(t, validated, "custom regex fell through to IP equality")
+	})
+}

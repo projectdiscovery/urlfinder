@@ -2,7 +2,7 @@ package scope
 
 import (
 	"fmt"
-	"net"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
@@ -115,14 +115,26 @@ func (m *Manager) ValidateURL(URL string) (bool, error) {
 }
 
 func (m *Manager) validateDNS(hostname, rootHostname string) (bool, error) {
-	parsed := net.ParseIP(hostname)
+	// netip.ParseAddr recognizes zoned IPv6 literals that net.ParseIP rejects,
+	// preventing crafted zones such as [::1%25.example.com] from spoofing domain scope.
+	hostAddr, hostErr := netip.ParseAddr(hostname)
+	hostIsIP := hostErr == nil
 	if m.fieldScope == customDNSScopeField {
-		// If we have a custom regex, we need to match it against the full hostname
-		if m.fieldScopePattern.MatchString(hostname) {
-			return true, nil
+		target := hostname
+		if hostIsIP && hostAddr.Zone() != "" {
+			target = strings.TrimSuffix(hostname, "%"+hostAddr.Zone())
 		}
+		return m.fieldScopePattern.MatchString(target), nil
 	}
-	if m.fieldScope == fqdnDNSScopeField || parsed != nil {
+	rootAddr, rootErr := netip.ParseAddr(rootHostname)
+	rootIsIP := rootErr == nil
+	if hostIsIP || rootIsIP {
+		if !hostIsIP || !rootIsIP {
+			return false, nil
+		}
+		return hostAddr.Zone() == rootAddr.Zone() && hostAddr.WithZone("").Unmap() == rootAddr.WithZone("").Unmap(), nil
+	}
+	if m.fieldScope == fqdnDNSScopeField {
 		matched := strings.EqualFold(hostname, rootHostname)
 		return matched, nil
 	}
