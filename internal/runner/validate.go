@@ -51,7 +51,7 @@ func (options *Options) validateOptions() error {
 		options.matchRegexes = make([]*regexp.Regexp, len(options.Match))
 		var err error
 		for i, re := range options.Match {
-			if options.matchRegexes[i], err = regexp.Compile(stripRegexString(re)); err != nil {
+			if options.matchRegexes[i], err = compileMatchPattern(re); err != nil {
 				return errors.New("invalid value for match regex option")
 			}
 		}
@@ -60,7 +60,7 @@ func (options *Options) validateOptions() error {
 		options.filterRegexes = make([]*regexp.Regexp, len(options.Filter))
 		var err error
 		for i, re := range options.Filter {
-			if options.filterRegexes[i], err = regexp.Compile(stripRegexString(re)); err != nil {
+			if options.filterRegexes[i], err = compileMatchPattern(re); err != nil {
 				return errors.New("invalid value for filter regex option")
 			}
 		}
@@ -111,6 +111,23 @@ func stripRegexString(val string) string {
 	val = strings.ReplaceAll(val, ".", "\\.")
 	val = strings.ReplaceAll(val, "*", ".*")
 	return val
+}
+
+// compileMatchPattern compiles a -m or -f value. The flag text is "url or
+// list of url" and * is the wildcard, so the value is quoted and * becomes
+// .*. A value that is also a valid regex (for example /\D+/edit) is kept as
+// an alternative. Text that is not a valid regex, such as c++ or [], matches
+// literally instead of failing validation.
+func compileMatchPattern(val string) (*regexp.Regexp, error) {
+	glob := strings.ReplaceAll(regexp.QuoteMeta(val), `\*`, ".*")
+	historical := stripRegexString(val)
+	pattern := glob
+	if historical != glob {
+		if _, err := regexp.Compile(historical); err == nil {
+			pattern = "(?:" + glob + ")|(?:" + historical + ")"
+		}
+	}
+	return regexp.Compile(pattern)
 }
 
 // configureOutput configures the output on the screen
