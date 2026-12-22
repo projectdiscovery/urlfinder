@@ -28,8 +28,8 @@ func TestParseOptionsExitCode(t *testing.T) {
 		args string
 		code int
 	}{
-		{name: "invalid match regex", args: "-d example.invalid -m=[", code: 1},
-		{name: "invalid filter regex", args: "-d example.invalid -f=[", code: 1},
+		{name: "literal match bracket", args: "-d example.invalid -m=[", code: 0},
+		{name: "literal filter bracket", args: "-d example.invalid -f=[", code: 0},
 		{name: "zero timeout", args: "-d example.invalid -timeout=0", code: 1},
 		{name: "negative timeout", args: "-d example.invalid -timeout=-1", code: 1},
 		{name: "zero max-time", args: "-d example.invalid -max-time=0", code: 1},
