@@ -131,6 +131,31 @@ func TestValidatePath(t *testing.T) {
 			t.Error("Expected URL without path to pass")
 		}
 	})
+
+	// Test root URLs without path (query string, fragment, TLD)
+	t.Run("Root URL without path", func(t *testing.T) {
+		defaultValidator := NewValidator([]string{}, []string{}, false)
+		for _, u := range []string{
+			"https://example.com?file=logo.png",
+			"https://example.com#icon.svg",
+			"https://example.mov",
+		} {
+			if !defaultValidator.ValidatePath(u) {
+				t.Errorf("Expected root URL %q to pass default filter", u)
+			}
+		}
+
+		matchValidator := NewValidator([]string{".html", ".mov"}, []string{}, true)
+		for _, u := range []string{
+			"https://example.com?ref=page.html",
+			"https://example.com#page.html",
+			"https://example.mov",
+		} {
+			if matchValidator.ValidatePath(u) {
+				t.Errorf("Expected root URL %q not to match extension filter", u)
+			}
+		}
+	})
 }
 
 func TestNormalizeExtension(t *testing.T) {
