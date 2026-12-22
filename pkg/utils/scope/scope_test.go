@@ -126,7 +126,7 @@ func TestValidateDNSZonedIPv6AndCustomScope(t *testing.T) {
 			require.NoError(t, err)
 			validated, err := manager.Validate(parsed.URL, "example.com")
 			require.NoError(t, err)
-			require.False(t, validated, "field=%s allowed zoned IPv6 %q", field, parsed.URL.Hostname())
+			require.False(t, validated, "field=%s allowed zoned IPv6 %q", field, parsed.Hostname())
 		}
 	})
 
@@ -138,7 +138,7 @@ func TestValidateDNSZonedIPv6AndCustomScope(t *testing.T) {
 		require.NoError(t, err)
 		validated, err := manager.Validate(parsed.URL, "example.com")
 		require.NoError(t, err)
-		require.False(t, validated, "custom regex matched zoned IPv6 %q", parsed.URL.Hostname())
+		require.False(t, validated, "custom regex matched zoned IPv6 %q", parsed.Hostname())
 	})
 
 	t.Run("custom regex does not fall through for IP matching rootHostname", func(t *testing.T) {
@@ -151,4 +151,26 @@ func TestValidateDNSZonedIPv6AndCustomScope(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, validated, "custom regex fell through to IP equality")
 	})
+}
+
+func TestValidateDNSIPEquality(t *testing.T) {
+	manager, err := NewManager(nil, nil, "rdn", false)
+	require.NoError(t, err)
+
+	cases := []struct {
+		host, root string
+		want       bool
+	}{
+		{"127.0.0.1", "127.0.0.1", true},
+		{"::ffff:127.0.0.1", "127.0.0.1", true},
+		{"fe80::1%eth0", "fe80::1%eth0", true},
+		{"fe80::1%eth0", "fe80::1%eth1", false},
+		{"example.com", "127.0.0.1", false},
+		{"127.0.0.1", "example.com", false},
+	}
+	for _, c := range cases {
+		got, err := manager.validateDNS(c.host, c.root)
+		require.NoError(t, err)
+		require.Equal(t, c.want, got, "host=%s root=%s", c.host, c.root)
+	}
 }
