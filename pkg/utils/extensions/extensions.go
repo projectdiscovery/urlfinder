@@ -49,17 +49,12 @@ func NewValidator(extensionsMatch, extensionsFilter []string, noDefaultExtFilter
 
 // ValidatePath returns true if an extension is allowed by the validator
 func (e *Validator) ValidatePath(item string) bool {
-	var extension string
 	u, err := urlutil.Parse(item)
 	if err != nil {
 		gologger.Warning().Msgf("validatepath: failed to parse url %v got %v", item, err)
 		return false
 	}
-	if u.Path != "" {
-		extension = strings.ToLower(path.Ext(u.Path))
-	} else {
-		extension = strings.ToLower(path.Ext(item))
-	}
+	extension := strings.ToLower(path.Ext(u.Path))
 	if extension == "" && len(e.extensionsMatch) > 0 {
 		return false
 	}
