@@ -118,8 +118,10 @@ func (s *Source) Name() string {
 	return "arquivo"
 }
 
+// Arquivo.pt's terms bar commercial use of its content, so it runs only when
+// asked for with -s or -all.
 func (s *Source) IsDefault() bool {
-	return true
+	return false
 }
 
 func (s *Source) KeyRequirement() source.KeyRequirement {
