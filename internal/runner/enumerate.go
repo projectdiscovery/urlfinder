@@ -66,7 +66,7 @@ func (r *Runner) EnumerateSingleQueryWithCtx(ctx context.Context, query string, 
 					continue
 				}
 
-				url := replacer.Replace(result.Value)
+				url := stripHostWildcard(result.Value)
 
 				inScope, scopeErr := r.ValidateScope(url, query)
 				if scopeErr != nil {
@@ -154,6 +154,20 @@ func (r *Runner) EnumerateSingleQueryWithCtx(ctx context.Context, query string, 
 	}
 
 	return nil
+}
+
+// stripHostWildcard removes "*." from the host of a url, leaving the path,
+// query and fragment as the source reported them
+func stripHostWildcard(rawURL string) string {
+	start := 0
+	if i := strings.Index(rawURL, "://"); i >= 0 && !strings.ContainsAny(rawURL[:i], "/?#") {
+		start = i + len("://")
+	}
+	end := len(rawURL)
+	if i := strings.IndexAny(rawURL[start:], "/?#"); i >= 0 {
+		end = start + i
+	}
+	return replacer.Replace(rawURL[:end]) + rawURL[end:]
 }
 
 func (r *Runner) filterAndMatchUrl(url string) bool {
