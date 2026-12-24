@@ -34,8 +34,7 @@ func (r *Runner) EnumerateSingleQuery(query string, writers []io.Writer) error {
 
 // EnumerateSingleQueryWithCtx performs url enumeration against a single query
 func (r *Runner) EnumerateSingleQueryWithCtx(ctx context.Context, query string, writers []io.Writer) error {
-	pathPrefix := queryPathPrefix(query)
-	query = normalizeQuery(query)
+	query, pathPrefix := splitQuery(query)
 	gologger.Info().Msgf("Enumerating urls for %s%s\n", query, pathPrefix)
 
 	// Run the url enumeration

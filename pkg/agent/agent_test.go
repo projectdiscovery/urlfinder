@@ -279,6 +279,7 @@ func TestEnumerateKeepsOnlyURLsUnderPathPrefix(t *testing.T) {
 		"https://example.com/api/v1",
 		"https://WWW.Example.com/API",
 		"https://example.com./api/v2",
+		"example.com/api/v3",
 		"https://example.com/login",
 		"https://sub.example.com/api",
 	}}
@@ -289,7 +290,7 @@ func TestEnumerateKeepsOnlyURLsUnderPathPrefix(t *testing.T) {
 			got = append(got, result.Value)
 		}
 	}
-	if want := []string{"https://example.com/api/v1", "https://WWW.Example.com/API", "https://example.com./api/v2"}; !slices.Equal(got, want) {
+	if want := []string{"https://example.com/api/v1", "https://WWW.Example.com/API", "https://example.com./api/v2", "example.com/api/v3"}; !slices.Equal(got, want) {
 		t.Fatalf("urls = %v, want %v", got, want)
 	}
 }
