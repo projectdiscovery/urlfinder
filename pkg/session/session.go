@@ -32,6 +32,8 @@ type Session struct {
 	// PathPrefix, when set, limits results to the queried host under this path.
 	// Sources with a native prefix match use it; the agent filters the rest.
 	PathPrefix string
+	// StatusCodes is honored only by sources that implement source.StatusCodeSource
+	StatusCodes StatusCodes
 }
 
 // BasicAuth request's Authorization header

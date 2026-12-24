@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -100,6 +101,22 @@ func TestRunSendsDateRange(t *testing.T) {
 	assertURLs(t, urls, "https://example.com/a")
 }
 
+func TestRunSendsStatusCodeFilters(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		want := []string{"statuscode:^(200|301)$", "!statuscode:^(404)$"}
+		if got := r.URL.Query()["filter"]; !slices.Equal(got, want) {
+			t.Errorf("filter = %q, want %q", got, want)
+		}
+		_, _ = fmt.Fprint(w, cdxPage("", "https://example.com/a"))
+	}))
+	defer server.Close()
+
+	urls, _ := runWithSession(t, context.Background(), server, "example.com", func(sess *session.Session) {
+		sess.StatusCodes = session.StatusCodes{Match: []string{"200", "301"}, Filter: []string{"404"}}
+	})
+	assertURLs(t, urls, "https://example.com/a")
+}
+
 func run(t *testing.T, server *httptest.Server) (urls []string, errs int) {
 	t.Helper()
 	return runWithDateRange(t, server, session.DateRange{})
@@ -117,6 +134,14 @@ func runWithPathPrefix(t *testing.T, server *httptest.Server, root, pathPrefix s
 
 func runWithContext(t *testing.T, parent context.Context, server *httptest.Server, root, pathPrefix string, dateRange session.DateRange) (urls []string, errs int) {
 	t.Helper()
+	return runWithSession(t, parent, server, root, func(sess *session.Session) {
+		sess.DateRange = dateRange
+		sess.PathPrefix = pathPrefix
+	})
+}
+
+func runWithSession(t *testing.T, parent context.Context, server *httptest.Server, root string, configure func(*session.Session)) (urls []string, errs int) {
+	t.Helper()
 	src := &Source{baseURL: server.URL, retryDelay: time.Millisecond}
 	ctx := context.WithValue(parent, session.CtxSourceArg, src.Name())
 	limiter, err := ratelimit.NewMultiLimiter(context.WithValue(context.Background(), session.CtxSourceArg, src.Name()), &ratelimit.Options{
@@ -133,7 +158,8 @@ func runWithContext(t *testing.T, parent context.Context, server *httptest.Serve
 	if err != nil {
 		t.Fatalf("failed to create a URL extractor: %v", err)
 	}
-	sess := &session.Session{Client: server.Client(), Extractor: urlExtractor, MultiRateLimiter: limiter, DateRange: dateRange, PathPrefix: pathPrefix}
+	sess := &session.Session{Client: server.Client(), Extractor: urlExtractor, MultiRateLimiter: limiter}
+	configure(sess)
 
 	for result := range src.Run(ctx, root, sess) {
 		switch result.Type {
@@ -240,7 +266,7 @@ func TestPageURLScopesToPathPrefix(t *testing.T) {
 		{"", "*.example.com/*", ""},
 		{"/api", "example.com/api", "prefix"},
 	} {
-		parsed, err := url.Parse(src.pageURL("example.com", tt.pathPrefix, "", session.DateRange{}))
+		parsed, err := url.Parse(src.pageURL("example.com", tt.pathPrefix, "", session.DateRange{}, session.StatusCodes{}))
 		if err != nil {
 			t.Fatal(err)
 		}

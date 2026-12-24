@@ -82,6 +82,8 @@ FILTER:
    -iqp, -ignore-query-params  keep one URL per path and parameter names, ignoring parameter values
    -from string              only URLs captured on or after this date (YYYY, YYYYMM or YYYYMMDD)
    -to string                only URLs captured on or before this date (YYYY, YYYYMM or YYYYMMDD)
+   -mc, -match-code string[]   only URLs captured with these status codes (e.g., -mc 200,301)
+   -fc, -filter-code string[]  drop URLs captured only with these status codes (e.g., -fc 404)
 
 RATE-LIMIT:
    -rl, -rate-limit int      max HTTP requests per second (global)

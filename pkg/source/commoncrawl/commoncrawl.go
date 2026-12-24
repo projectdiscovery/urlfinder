@@ -166,6 +166,8 @@ func (s *Source) NeedsKey() bool {
 
 func (s *Source) SupportsDateRange() {}
 
+func (s *Source) SupportsStatusCodes() {}
+
 func (s *Source) AddApiKeys(_ []string) {
 	// no key needed
 }
@@ -208,6 +210,9 @@ func (s *Source) getURLs(ctx context.Context, searchURL, rootURL string, sess *s
 		}
 		if to := sess.DateRange.To; to != "" {
 			q.Set("to", to)
+		}
+		for _, filter := range sess.StatusCodes.CDXFilters("status", "~") {
+			q.Add("filter", filter)
 		}
 
 		// the index server returns only the first page unless one is requested

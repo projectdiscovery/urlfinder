@@ -66,11 +66,13 @@ type Options struct {
 	ExtensionsFilter   goflags.StringSlice
 	NoDefaultExtFilter bool
 	extensionValidator *extensions.Validator
-	IgnoreQueryParams  bool             // IgnoreQueryParams keeps one url per host, path and parameter names
-	From               string           // From limits results to captures on or after this YYYY[MM[DD]] date
-	To                 string           // To limits results to captures on or before this YYYY[MM[DD]] date
-	ResultCallback     OnResultCallback // OnResult callback
-	DisableUpdateCheck bool             // DisableUpdateCheck disable update checking
+	IgnoreQueryParams  bool                // IgnoreQueryParams keeps one url per host, path and parameter names
+	From               string              // From limits results to captures on or after this YYYY[MM[DD]] date
+	To                 string              // To limits results to captures on or before this YYYY[MM[DD]] date
+	MatchCodes         goflags.StringSlice // MatchCodes keeps urls captured with one of these status codes
+	FilterCodes        goflags.StringSlice // FilterCodes drops urls captured only with these status codes
+	ResultCallback     OnResultCallback    // OnResult callback
+	DisableUpdateCheck bool                // DisableUpdateCheck disable update checking
 }
 
 // OnResultCallback (hostResult)
@@ -113,6 +115,8 @@ func ParseOptions() *Options {
 		flagSet.BoolVarP(&options.IgnoreQueryParams, "ignore-query-params", "iqp", false, "keep one url per path and parameter names, ignoring parameter values"),
 		flagSet.StringVar(&options.From, "from", "", "only urls captured on or after this date (YYYY, YYYYMM or YYYYMMDD)"),
 		flagSet.StringVar(&options.To, "to", "", "only urls captured on or before this date (YYYY, YYYYMM or YYYYMMDD)"),
+		flagSet.StringSliceVarP(&options.MatchCodes, "match-code", "mc", nil, "only urls captured with these status codes (eg, -mc 200,301)", goflags.CommaSeparatedStringSliceOptions),
+		flagSet.StringSliceVarP(&options.FilterCodes, "filter-code", "fc", nil, "drop urls captured only with these status codes (eg, -fc 404)", goflags.CommaSeparatedStringSliceOptions),
 	)
 
 	flagSet.CreateGroup("rate-limit", "Rate-limit",
