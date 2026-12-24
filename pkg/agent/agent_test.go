@@ -17,6 +17,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestArquivoRunsOnlyWhenAsked(t *testing.T) {
+	selected := func(a *Agent) bool {
+		return slices.ContainsFunc(a.sources, func(src source.Source) bool { return src.Name() == "arquivo" })
+	}
+	if selected(New(nil, nil, false)) {
+		t.Error("arquivo is in the default sources")
+	}
+	if !selected(New([]string{"arquivo"}, nil, false)) {
+		t.Error("arquivo is not selected with -s arquivo")
+	}
+	if !selected(New(nil, nil, true)) {
+		t.Error("arquivo is not selected with -all")
+	}
+}
+
 func TestBuildMultiRateLimiter(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
