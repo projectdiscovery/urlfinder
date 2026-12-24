@@ -9,7 +9,8 @@ import (
 // the CDX prefix match, it treats www.host and host. as host and ignores case.
 func underPathPrefix(rawURL, host, pathPrefix string) bool {
 	// Sources may emit URLs without a scheme, which url.Parse would read as a path.
-	if !strings.Contains(rawURL, "://") {
+	// A "://" in the query or fragment (?next=https://...) is not a scheme.
+	if i := strings.Index(rawURL, "://"); i < 0 || strings.ContainsAny(rawURL[:i], "/?#") {
 		rawURL = "//" + rawURL
 	}
 	parsed, err := url.Parse(rawURL)
