@@ -68,7 +68,7 @@ func TestEnumerateMultipleUrlsSkipsInputWithoutHost(t *testing.T) {
 		options: &Options{Timeout: 5, MaxEnumerationTime: 1, OutputDirectory: dir},
 		agent:   agent.New([]string{fake.Name()}, nil, false),
 	}
-	if err := runner.EnumerateMultipleUrls(strings.NewReader("*.\n*..\n.\nexample.com\n"), nil); err != nil {
+	if err := runner.EnumerateMultipleUrls(strings.NewReader("*.\n*..\n.\n..\n...\nexample.com\n"), nil); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := os.ReadFile(neighbour); err != nil || string(got) != "keep\n" {
