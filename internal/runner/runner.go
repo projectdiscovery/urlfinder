@@ -126,6 +126,10 @@ func (r *Runner) EnumerateMultipleUrlsWithCtx(ctx context.Context, reader io.Rea
 			continue
 		}
 		host := normalizeQuery(url)
+		if strings.Trim(host, ".") == "" {
+			gologger.Warning().Msgf("Skipping %q: it has no hostname\n", url)
+			continue
+		}
 
 		var file *os.File
 		// If the user has specified an output file, use that output file instead
