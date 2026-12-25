@@ -37,7 +37,10 @@ func normalizeQuery(query string) string {
 		return query
 	}
 	// Sources already search subdomains, and match nothing for a literal "*."
-	host := strings.TrimPrefix(parsed.Hostname(), "*.")
+	host := parsed.Hostname()
+	if domain, ok := strings.CutPrefix(host, "*."); ok && domain != "" {
+		host = domain
+	}
 	return strings.TrimSuffix(strings.ToLower(host), ".")
 }
 

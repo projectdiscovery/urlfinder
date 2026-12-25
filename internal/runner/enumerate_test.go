@@ -158,6 +158,13 @@ func TestNormalizeQueryKeepsIPv6(t *testing.T) {
 	}
 }
 
+func TestNormalizeQueryKeepsBareWildcard(t *testing.T) {
+	// an empty host would name the -output-dir file after the directory itself
+	if got := normalizeQuery("*."); got == "" {
+		t.Error("normalizeQuery(\"*.\") is empty")
+	}
+}
+
 func TestNormalizeQueryIPForms(t *testing.T) {
 	for input, want := range map[string]string{
 		"2001:db8::1":                 "2001:db8::1",
