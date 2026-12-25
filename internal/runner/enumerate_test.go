@@ -53,6 +53,32 @@ func TestEnumerateMultipleUrlsNamesOutputFileAfterHost(t *testing.T) {
 	}
 }
 
+func TestEnumerateMultipleUrlsSkipsInputWithoutHost(t *testing.T) {
+	fake := &fakeSource{}
+	agent.AllSources[fake.Name()] = fake
+	t.Cleanup(func() { delete(agent.AllSources, fake.Name()) })
+
+	dir := filepath.Join(t.TempDir(), "out")
+	// the name an empty host would give the output file
+	neighbour := dir + ".txt"
+	if err := os.WriteFile(neighbour, []byte("keep\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runner := &Runner{
+		options: &Options{Timeout: 5, MaxEnumerationTime: 1, OutputDirectory: dir},
+		agent:   agent.New([]string{fake.Name()}, nil, false),
+	}
+	if err := runner.EnumerateMultipleUrls(strings.NewReader("*.\n*..\n.\nexample.com\n"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(neighbour); err != nil || string(got) != "keep\n" {
+		t.Errorf("file beside the output directory is %q, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "example.com.txt")); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestEnumerateMultipleUrlsPreservesOutputForRepeatedHost(t *testing.T) {
 	for _, tt := range []struct {
 		name         string
@@ -155,13 +181,6 @@ func TestNormalizeQueryKeepsIPv6(t *testing.T) {
 		if got := normalizeQuery(input); got != input {
 			t.Errorf("normalizeQuery(%q) = %q", input, got)
 		}
-	}
-}
-
-func TestNormalizeQueryKeepsBareWildcard(t *testing.T) {
-	// an empty host would name the -output-dir file after the directory itself
-	if got := normalizeQuery("*."); got == "" {
-		t.Error("normalizeQuery(\"*.\") is empty")
 	}
 }
 
