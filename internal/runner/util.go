@@ -20,9 +20,9 @@ func sanitize(data string) (string, error) {
 	return data, nil
 }
 
-// normalizeQuery reduces input such as https://example.com/path or
-// example.com:8080 to a lowercase hostname without a trailing dot, which is
-// what sources and scope validation expect.
+// normalizeQuery reduces input such as https://example.com/path,
+// example.com:8080 or *.example.com to a lowercase hostname without a trailing
+// dot, which is what sources and scope validation expect.
 func normalizeQuery(query string) string {
 	// A bare IPv6 address would otherwise have its last group parsed as a port.
 	if net.ParseIP(query) != nil {
@@ -36,7 +36,9 @@ func normalizeQuery(query string) string {
 	if err != nil || parsed.Hostname() == "" {
 		return query
 	}
-	return strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
+	// Sources already search subdomains, and match nothing for a literal "*."
+	host := strings.TrimPrefix(parsed.Hostname(), "*.")
+	return strings.TrimSuffix(strings.ToLower(host), ".")
 }
 
 // queryPathPrefix returns the path of input such as example.com/api, or ""
