@@ -20,10 +20,10 @@ func sanitize(data string) (string, error) {
 	return data, nil
 }
 
-// splitQuery reduces input such as https://example.com/path or
-// example.com:8080 to a lowercase hostname without a trailing dot, which is
-// what sources and scope validation expect, and returns the path separately
-// ("" when the input names a whole host).
+// splitQuery reduces input such as https://example.com/path,
+// example.com:8080 or *.example.com to a lowercase hostname without a trailing
+// dot, which is what sources and scope validation expect, and returns the path
+// separately ("" when the input names a whole host).
 func splitQuery(query string) (host, pathPrefix string) {
 	// A bare IPv6 address would otherwise have its last group parsed as a port.
 	if net.ParseIP(query) != nil {
@@ -37,7 +37,9 @@ func splitQuery(query string) (host, pathPrefix string) {
 	if err != nil || parsed.Hostname() == "" {
 		return query, ""
 	}
-	host = strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
+	// Sources already search subdomains, and match nothing for a literal "*."
+	host = strings.TrimPrefix(parsed.Hostname(), "*.")
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
 	if parsed.Path != "/" {
 		pathPrefix = parsed.Path
 	}
