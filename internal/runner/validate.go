@@ -69,6 +69,9 @@ func (options *Options) validateOptions() error {
 	if err := options.dateRange().Validate(); err != nil {
 		return err
 	}
+	if err := options.statusCodes().Validate(); err != nil {
+		return err
+	}
 
 	// an invalid proxy is otherwise only noticed inside session setup, where
 	// silent mode hides the warning: the run exits 0 with no urls, or a nil
@@ -105,6 +108,10 @@ func (options *Options) validateOptions() error {
 }
 func (options *Options) dateRange() session.DateRange {
 	return session.DateRange{From: options.From, To: options.To}
+}
+
+func (options *Options) statusCodes() session.StatusCodes {
+	return session.StatusCodes{Match: options.MatchCodes, Filter: options.FilterCodes}
 }
 
 func stripRegexString(val string) string {

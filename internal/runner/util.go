@@ -20,13 +20,14 @@ func sanitize(data string) (string, error) {
 	return data, nil
 }
 
-// normalizeQuery reduces input such as https://example.com/path,
+// splitQuery reduces input such as https://example.com/path,
 // example.com:8080 or *.example.com to a lowercase hostname without a trailing
-// dot, which is what sources and scope validation expect.
-func normalizeQuery(query string) string {
+// dot, which is what sources and scope validation expect, and returns the path
+// separately ("" when the input names a whole host).
+func splitQuery(query string) (host, pathPrefix string) {
 	// A bare IPv6 address would otherwise have its last group parsed as a port.
 	if net.ParseIP(query) != nil {
-		return query
+		return query, ""
 	}
 	raw := query
 	if !strings.Contains(raw, "://") {
@@ -34,26 +35,13 @@ func normalizeQuery(query string) string {
 	}
 	parsed, err := url.Parse(raw)
 	if err != nil || parsed.Hostname() == "" {
-		return query
+		return query, ""
 	}
 	// Sources already search subdomains, and match nothing for a literal "*."
-	host := strings.TrimPrefix(parsed.Hostname(), "*.")
-	return strings.TrimSuffix(strings.ToLower(host), ".")
-}
-
-// queryPathPrefix returns the path of input such as example.com/api, or ""
-// when the input names a whole host
-func queryPathPrefix(query string) string {
-	if net.ParseIP(query) != nil {
-		return ""
+	host = strings.TrimPrefix(parsed.Hostname(), "*.")
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if parsed.Path != "/" {
+		pathPrefix = parsed.Path
 	}
-	raw := query
-	if !strings.Contains(raw, "://") {
-		raw = "//" + raw
-	}
-	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Path == "/" {
-		return ""
-	}
-	return parsed.Path
+	return host, pathPrefix
 }

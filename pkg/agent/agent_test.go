@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -115,20 +116,59 @@ func TestEnumerateRejectsInvalidDateRange(t *testing.T) {
 	}
 }
 
+func TestKeepStatusCodeSources(t *testing.T) {
+	a := &Agent{sources: []source.Source{&fakeSource{name: "plain"}, &fakeDatedSource{fakeSource{name: "dated"}}, &fakeStatusSource{fakeSource{name: "status"}}}}
+	a.KeepStatusCodeSources()
+	if len(a.sources) != 1 || a.sources[0].Name() != "status" {
+		t.Fatalf("sources = %v, want only status", a.sources)
+	}
+}
+
+func TestEnumerateSetsStatusCodes(t *testing.T) {
+	src := &fakeSource{name: "status"}
+	a := &Agent{sources: []source.Source{src}}
+	want := session.StatusCodes{Match: []string{"200"}, Filter: []string{"404"}}
+	for range a.EnumerateUrlsWithCtx(context.Background(), "example.com", "", 0, 5, time.Minute, WithStatusCodes(want)) {
+	}
+	if !reflect.DeepEqual(src.statusCodes, want) {
+		t.Fatalf("session status codes = %+v, want %+v", src.statusCodes, want)
+	}
+}
+
+func TestEnumerateRejectsInvalidStatusCodes(t *testing.T) {
+	src := &fakeSource{name: "status"}
+	a := &Agent{sources: []source.Source{src}}
+	var errs int
+	for result := range a.EnumerateUrlsWithCtx(context.Background(), "example.com", "", 0, 5, time.Minute, WithStatusCodes(session.StatusCodes{Match: []string{".*"}})) {
+		if result.Type == source.Error {
+			errs++
+		}
+	}
+	if errs != 1 || src.ran {
+		t.Fatalf("errors = %d, source ran = %v, want 1 error and no source run", errs, src.ran)
+	}
+}
+
 type fakeDatedSource struct{ fakeSource }
+
+type fakeStatusSource struct{ fakeSource }
+
+func (s *fakeStatusSource) SupportsStatusCodes() {}
 
 func (s *fakeDatedSource) SupportsDateRange() {}
 
 type fakeSource struct {
-	name      string
-	block     bool
-	emit      []string
-	dateRange session.DateRange
-	ran       bool
+	name        string
+	block       bool
+	emit        []string
+	dateRange   session.DateRange
+	statusCodes session.StatusCodes
+	ran         bool
 }
 
 func (s *fakeSource) Run(ctx context.Context, _ string, sess *session.Session) <-chan source.Result {
 	s.dateRange = sess.DateRange
+	s.statusCodes = sess.StatusCodes
 	s.ran = true
 	results := make(chan source.Result)
 	go func() {
@@ -279,8 +319,13 @@ func TestEnumerateKeepsOnlyURLsUnderPathPrefix(t *testing.T) {
 		"https://example.com/api/v1",
 		"https://WWW.Example.com/API",
 		"https://example.com./api/v2",
+		"example.com/api/v3",
+		"www.example.com/api?r=https://x.com/",
+		"example.com/api/x?next=http://a/b",
 		"https://example.com/login",
 		"https://sub.example.com/api",
+		"example.com/login?r=http://example.com/api",
+		"sub.example.com/api",
 	}}
 	a := &Agent{sources: []source.Source{src}}
 	var got []string
@@ -289,7 +334,7 @@ func TestEnumerateKeepsOnlyURLsUnderPathPrefix(t *testing.T) {
 			got = append(got, result.Value)
 		}
 	}
-	if want := []string{"https://example.com/api/v1", "https://WWW.Example.com/API", "https://example.com./api/v2"}; !slices.Equal(got, want) {
+	if want := []string{"https://example.com/api/v1", "https://WWW.Example.com/API", "https://example.com./api/v2", "example.com/api/v3", "www.example.com/api?r=https://x.com/", "example.com/api/x?next=http://a/b"}; !slices.Equal(got, want) {
 		t.Fatalf("urls = %v, want %v", got, want)
 	}
 }

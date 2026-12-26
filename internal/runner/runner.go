@@ -84,6 +84,9 @@ func (r *Runner) initializeAgent() {
 	if r.options.dateRange().IsSet() {
 		r.agent.KeepDateRangeSources()
 	}
+	if r.options.statusCodes().IsSet() {
+		r.agent.KeepStatusCodeSources()
+	}
 
 }
 
@@ -125,7 +128,7 @@ func (r *Runner) EnumerateMultipleUrlsWithCtx(ctx context.Context, reader io.Rea
 		if errors.Is(err, ErrEmptyInput) {
 			continue
 		}
-		host := normalizeQuery(url)
+		host, _ := splitQuery(url)
 		if strings.Trim(host, ".") == "" {
 			gologger.Warning().Msgf("Skipping %q: it has no hostname\n", url)
 			continue
