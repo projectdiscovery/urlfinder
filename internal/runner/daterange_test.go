@@ -11,14 +11,15 @@ import (
 	"github.com/projectdiscovery/urlfinder/pkg/source"
 )
 
-// rangeSource records the date range of the session it runs with.
+// rangeSource records the date range and status codes of the session it runs with.
 type rangeSource struct {
 	source.Source
 	name string
 
-	mu        sync.Mutex
-	ran       bool
-	dateRange session.DateRange
+	mu          sync.Mutex
+	ran         bool
+	dateRange   session.DateRange
+	statusCodes session.StatusCodes
 }
 
 func (s *rangeSource) Name() string { return s.name }
@@ -27,6 +28,7 @@ func (s *rangeSource) Run(_ context.Context, _ string, sess *session.Session) <-
 	s.mu.Lock()
 	s.ran = true
 	s.dateRange = sess.DateRange
+	s.statusCodes = sess.StatusCodes
 	s.mu.Unlock()
 	results := make(chan source.Result)
 	close(results)

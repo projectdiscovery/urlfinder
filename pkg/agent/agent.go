@@ -85,15 +85,31 @@ func New(sourceNames, excludedSourceNames []string, useAllSources bool) *Agent {
 // KeepDateRangeSources drops the sources that cannot limit results to a date
 // range, so a ranged run never mixes in URLs from any time.
 func (a *Agent) KeepDateRangeSources() {
+	a.keepSources("-from/-to", func(src source.Source) bool {
+		_, ok := src.(source.DateRangeSource)
+		return ok
+	})
+}
+
+// KeepStatusCodeSources drops the sources that cannot limit results to status
+// codes, so a filtered run never mixes in URLs of unknown status.
+func (a *Agent) KeepStatusCodeSources() {
+	a.keepSources("-mc/-fc", func(src source.Source) bool {
+		_, ok := src.(source.StatusCodeSource)
+		return ok
+	})
+}
+
+func (a *Agent) keepSources(flags string, supports func(source.Source) bool) {
 	a.sources = slices.DeleteFunc(a.sources, func(src source.Source) bool {
-		if _, ok := src.(source.DateRangeSource); ok {
+		if supports(src) {
 			return false
 		}
-		gologger.Warning().Msgf("Skipping %s: it cannot filter by -from/-to", src.Name())
+		gologger.Warning().Msgf("Skipping %s: it cannot filter by %s", src.Name(), flags)
 		return true
 	})
 	if len(a.sources) == 0 {
-		gologger.Fatal().Msg("No selected source can filter by -from/-to")
+		gologger.Fatal().Msgf("No selected source can filter by %s", flags)
 	}
 }
 
@@ -116,6 +132,7 @@ type EnumerationOptions struct {
 	customRateLimiter *CustomRateLimit
 	dateRange         session.DateRange
 	pathPrefix        string
+	statusCodes       session.StatusCodes
 }
 
 type EnumerateOption func(opts *EnumerationOptions)
@@ -129,6 +146,12 @@ func WithCustomRateLimit(crl *CustomRateLimit) EnumerateOption {
 func WithDateRange(dateRange session.DateRange) EnumerateOption {
 	return func(opts *EnumerationOptions) {
 		opts.dateRange = dateRange
+	}
+}
+
+func WithStatusCodes(statusCodes session.StatusCodes) EnumerateOption {
+	return func(opts *EnumerationOptions) {
+		opts.statusCodes = statusCodes
 	}
 }
 
@@ -162,6 +185,12 @@ func (a *Agent) EnumerateUrlsWithCtx(ctx context.Context, query string, proxy st
 			return
 		}
 
+		// sources put the codes into a regex, so unvalidated input from a library caller could match anything
+		if err := enumerateOptions.statusCodes.Validate(); err != nil {
+			results <- source.Result{Type: source.Error, Error: err}
+			return
+		}
+
 		multiRateLimiter, err := a.buildMultiRateLimiter(ctx, rateLimit, enumerateOptions.customRateLimiter)
 		if err != nil {
 			results <- source.Result{
@@ -179,6 +208,7 @@ func (a *Agent) EnumerateUrlsWithCtx(ctx context.Context, query string, proxy st
 		defer sess.Close()
 		sess.DateRange = enumerateOptions.dateRange
 		sess.PathPrefix = enumerateOptions.pathPrefix
+		sess.StatusCodes = enumerateOptions.statusCodes
 
 		// maxEnumTime <= 0 means no time limit for SDK callers; WithTimeoutCause
 		// would expire the context immediately and cut off every source.

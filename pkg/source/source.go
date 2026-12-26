@@ -50,3 +50,11 @@ type DateRangeSource interface {
 	Source
 	SupportsDateRange()
 }
+
+// StatusCodeSource is a source that limits its results to
+// session.StatusCodes. Sources without it are skipped when codes are set,
+// since they cannot tell what status a URL returned.
+type StatusCodeSource interface {
+	Source
+	SupportsStatusCodes()
+}
