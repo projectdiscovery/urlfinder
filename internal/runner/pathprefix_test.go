@@ -71,7 +71,7 @@ func TestEnumerateMultipleUrlsNamesPathInputFileAfterHost(t *testing.T) {
 	}
 }
 
-func TestQueryPathPrefix(t *testing.T) {
+func TestSplitQueryPathPrefix(t *testing.T) {
 	for input, want := range map[string]string{
 		"example.com":                 "",
 		"example.com/":                "",
@@ -81,9 +81,10 @@ func TestQueryPathPrefix(t *testing.T) {
 		"example.com/api/?q=1":        "/api/",
 		"2001:db8::1":                 "",
 		"[2001:db8::1]:443/x":         "/x",
+		"/api":                        "",
 	} {
-		if got := queryPathPrefix(input); got != want {
-			t.Errorf("queryPathPrefix(%q) = %q, want %q", input, got, want)
+		if _, got := splitQuery(input); got != want {
+			t.Errorf("splitQuery(%q) path = %q, want %q", input, got, want)
 		}
 	}
 }
