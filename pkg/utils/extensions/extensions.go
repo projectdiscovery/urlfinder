@@ -56,7 +56,7 @@ func (e *Validator) ValidatePath(item string) bool {
 	}
 	// A trailing slash does not change the file the path names, so "/a.png/"
 	// has the extension .png just like "/a.png".
-	extension := strings.ToLower(path.Ext(strings.TrimRight(u.Path, "/")))
+	extension := fileExtension(strings.TrimRight(u.Path, "/"))
 	if extension == "" && len(e.extensionsMatch) > 0 {
 		return false
 	}
@@ -71,6 +71,20 @@ func (e *Validator) ValidatePath(item string) bool {
 		return false
 	}
 	return true
+}
+
+// fileExtension returns the extension of the last path segment, lowercased,
+// after dropping what a server ignores: matrix/path parameters after a
+// semicolon and trailing dots or spaces. "/a.jpg;v=1" and "/a.jpg." both name
+// an image, and reading the extension straight off the path let the default
+// filter pass both of them through.
+func fileExtension(itemPath string) string {
+	segment := path.Base(itemPath)
+	if index := strings.IndexByte(segment, ';'); index >= 0 {
+		segment = segment[:index]
+	}
+	segment = strings.TrimRight(segment, ". ")
+	return strings.ToLower(path.Ext(segment))
 }
 
 func normalizeExtension(extension string) string {

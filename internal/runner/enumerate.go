@@ -77,38 +77,43 @@ func (r *Runner) EnumerateSingleQueryWithCtx(ctx context.Context, query string, 
 					continue
 				}
 
+				// The queue is keyed by the URL's identity, not its spelling:
+				// sources hand back the same resource with different case, a
+				// default port or a fragment, and each copy used to print.
+				key := dedupeKey(url)
+
 				if matchUrl := r.filterAndMatchUrl(url); matchUrl {
 					if r.options.extensionValidator != nil && !r.options.extensionValidator.ValidatePath(url) {
 						gologger.Debug().Msgf("`%v` filtered by extension. skipping", url)
 						continue
 					}
-					if _, ok := uniqueMap[url]; !ok {
+					if _, ok := uniqueMap[key]; !ok {
 						if r.options.IgnoreQueryParams {
-							key := queryParamsKey(url)
-							if _, seen := queryParamKeys[key]; seen {
+							queryKey := queryParamsKey(url)
+							if _, seen := queryParamKeys[queryKey]; seen {
 								gologger.Debug().Msgf("`%v` differs from a kept url only in parameter values. skipping", url)
 								continue
 							}
-							queryParamKeys[key] = struct{}{}
+							queryParamKeys[queryKey] = struct{}{}
 						}
-						sourceMap[url] = make(map[string]struct{})
+						sourceMap[key] = make(map[string]struct{})
 					}
 
 					// Log the verbose message about the found url per source
-					if _, ok := sourceMap[url][result.Source]; !ok {
+					if _, ok := sourceMap[key][result.Source]; !ok {
 						gologger.Verbose().Label(result.Source).Msg(url)
 					}
 
-					sourceMap[url][result.Source] = struct{}{}
+					sourceMap[key][result.Source] = struct{}{}
 
 					// Check if the url is a duplicate. If not,
 					// send the url for resolution.
-					if _, ok := uniqueMap[url]; ok {
+					if _, ok := uniqueMap[key]; ok {
 						continue
 					}
 
 					hostEntry := resolve.HostEntry{Query: query, Host: url, Source: result.Source}
-					uniqueMap[url] = hostEntry
+					uniqueMap[key] = hostEntry
 				}
 			}
 		}
