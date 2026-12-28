@@ -3,7 +3,7 @@ package virustotal
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	neturl "net/url"
 	"time"
 
 	"github.com/projectdiscovery/urlfinder/pkg/session"
@@ -42,7 +42,10 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 			return
 		}
 
-		searchURL := fmt.Sprintf("https://www.virustotal.com/vtapi/v2/domain/report?apikey=%s&domain=%s", randomApiKey, rootUrl)
+		query := neturl.Values{}
+		query.Set("apikey", randomApiKey)
+		query.Set("domain", rootUrl)
+		searchURL := "https://www.virustotal.com/vtapi/v2/domain/report?" + query.Encode()
 		resp, err := sess.SimpleGet(ctx, searchURL)
 		if err != nil {
 			results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}

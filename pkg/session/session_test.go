@@ -230,3 +230,23 @@ func TestMalformedRequestErrorRedactsAPIKey(t *testing.T) {
 		t.Fatalf("API key leaked: %v", err)
 	}
 }
+
+type failingReadCloser struct {
+	err    error
+	closed bool
+}
+
+func (f *failingReadCloser) Read([]byte) (int, error) { return 0, f.err }
+func (f *failingReadCloser) Close() error             { f.closed = true; return nil }
+
+func TestDiscardHTTPResponseClosesBodyOnReadErrorAndNilBody(t *testing.T) {
+	sess, _ := newTestSession(t)
+	sess.DiscardHTTPResponse(nil)
+	sess.DiscardHTTPResponse(&http.Response{})
+
+	body := &failingReadCloser{err: errors.New("read failed")}
+	sess.DiscardHTTPResponse(&http.Response{Body: body})
+	if !body.closed {
+		t.Fatal("response body was not closed after drain read error")
+	}
+}
