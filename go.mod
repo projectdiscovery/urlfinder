@@ -10,9 +10,9 @@ require (
 	github.com/projectdiscovery/dnsx v1.3.1
 	github.com/projectdiscovery/fdmax v0.0.9
 	github.com/projectdiscovery/goflags v0.2.5
-	github.com/projectdiscovery/gologger v1.1.80
-	github.com/projectdiscovery/ratelimit v0.1.4
-	github.com/projectdiscovery/utils v0.12.1
+	github.com/projectdiscovery/gologger v1.1.81
+	github.com/projectdiscovery/ratelimit v0.1.5
+	github.com/projectdiscovery/utils v0.12.2
 	github.com/rs/xid v1.6.0
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/net v0.60.0
