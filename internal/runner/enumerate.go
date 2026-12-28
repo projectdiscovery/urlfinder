@@ -126,7 +126,7 @@ func (r *Runner) EnumerateSingleQueryWithCtx(ctx context.Context, query string, 
 	var err error
 	for _, writer := range writers {
 		if r.options.CaptureSources {
-			err = outputWriter.WriteSourceHost(query, sourceMap, writer)
+			err = outputWriter.WriteSourceHost(query, sourceMap, uniqueMap, writer)
 		} else {
 			err = outputWriter.WriteHost(query, uniqueMap, writer)
 		}
@@ -196,7 +196,9 @@ func (r *Runner) filterAndMatchUrl(url string) bool {
 // queryParamsKey identifies a url by its host, path and parameter names, so
 // urls that differ only in parameter values share a key
 func queryParamsKey(rawURL string) string {
-	u, err := urlpkg.Parse(rawURL)
+	// Normalised first, so a default port or host case cannot put two spellings
+	// of one resource into different parameter groups while the queue merges them.
+	u, err := urlpkg.Parse(dedupeKey(rawURL))
 	if err != nil {
 		return rawURL
 	}

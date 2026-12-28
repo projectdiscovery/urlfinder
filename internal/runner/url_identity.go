@@ -27,7 +27,14 @@ func dedupeKey(rawURL string) string {
 	}
 
 	parsed.Scheme = strings.ToLower(parsed.Scheme)
-	host := strings.ToLower(parsed.Hostname())
+	// A zone identifier selects an interface, so its case is part of the
+	// address's meaning; only the address itself is folded.
+	host := parsed.Hostname()
+	if zone := strings.IndexByte(host, '%'); zone >= 0 {
+		host = strings.ToLower(host[:zone]) + host[zone:]
+	} else {
+		host = strings.ToLower(host)
+	}
 	if port := parsed.Port(); port != "" && !isDefaultPort(parsed.Scheme, port) {
 		if strings.Contains(host, ":") {
 			host = "[" + host + "]"

@@ -46,3 +46,26 @@ func TestDedupeKeyKeepsUnparseableURLsAndIPv6(t *testing.T) {
 		t.Error("a non-default port must keep its own key")
 	}
 }
+
+// The parameter-group key must agree with the queue about what one resource is,
+// otherwise -iqp keeps a URL the queue already merged.
+func TestQueryParamsKeyAgreesWithTheQueue(t *testing.T) {
+	withPort := queryParamsKey("https://example.com:443/item?id=1")
+	withoutPort := queryParamsKey("https://example.com/item?id=2")
+	if withPort != withoutPort {
+		t.Fatalf("default-port variant got its own group: %q vs %q", withPort, withoutPort)
+	}
+	if queryParamsKey("https://example.com/item?id=1") != queryParamsKey("https://example.com/item?id=2") {
+		t.Fatal("urls that differ only in parameter values must share a group")
+	}
+	if queryParamsKey("https://example.com/a") == queryParamsKey("https://example.com/b") {
+		t.Fatal("different paths must not share a group")
+	}
+}
+
+// A zone identifier names an interface, so it is not folded to lower case.
+func TestDedupeKeyKeepsTheIPv6ZoneCase(t *testing.T) {
+	if dedupeKey("http://[fe80::1%25ETH0]/a") == dedupeKey("http://[fe80::1%25eth0]/a") {
+		t.Fatal("zone identifiers with different case name different interfaces")
+	}
+}

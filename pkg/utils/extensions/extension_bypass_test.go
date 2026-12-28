@@ -44,3 +44,19 @@ func TestValidatePathMatchesThroughPathParameters(t *testing.T) {
 		t.Error("a .html path must not match a php/js list")
 	}
 }
+
+// A relative path keeps its escapes, so the extension has to be read after one
+// decode; an absolute path arrives decoded and must not be decoded twice.
+func TestValidatePathDecodesRelativeEscapesOnce(t *testing.T) {
+	validator := NewValidator(nil, nil, false)
+	for _, item := range []string{"/a.jpg%20", "/a%2Ejpg", "/a.jpg%3Bv=1"} {
+		if validator.ValidatePath(item) {
+			t.Errorf("%q passed the default filter; its escapes hide a media extension", item)
+		}
+	}
+	// An absolute URL arrives decoded once by the parser; decoding again would
+	// turn this name into a .jpg and wrongly filter it.
+	if !validator.ValidatePath("https://example.com/a%252Ejpg") {
+		t.Error("an absolute path must not be decoded a second time")
+	}
+}

@@ -1,6 +1,7 @@
 package extensions
 
 import (
+	"net/url"
 	"path"
 	"strings"
 
@@ -56,7 +57,16 @@ func (e *Validator) ValidatePath(item string) bool {
 	}
 	// A trailing slash does not change the file the path names, so "/a.png/"
 	// has the extension .png just like "/a.png".
-	extension := fileExtension(strings.TrimRight(u.Path, "/"))
+	itemPath := u.Path
+	if u.IsRelative {
+		// A relative input keeps its escapes ("/a.jpg%20", "/a%2Ejpg"), while an
+		// absolute URL arrives decoded. Decoding once here makes both spellings
+		// read the same extension; an absolute path is never decoded twice.
+		if decoded, decodeErr := url.PathUnescape(itemPath); decodeErr == nil {
+			itemPath = decoded
+		}
+	}
+	extension := fileExtension(strings.TrimRight(itemPath, "/"))
 	if extension == "" && len(e.extensionsMatch) > 0 {
 		return false
 	}
