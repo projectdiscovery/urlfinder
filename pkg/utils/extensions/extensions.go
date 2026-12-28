@@ -54,7 +54,9 @@ func (e *Validator) ValidatePath(item string) bool {
 		gologger.Warning().Msgf("validatepath: failed to parse url %v got %v", item, err)
 		return false
 	}
-	extension := strings.ToLower(path.Ext(u.Path))
+	// A trailing slash does not change the file the path names, so "/a.png/"
+	// has the extension .png just like "/a.png".
+	extension := strings.ToLower(path.Ext(strings.TrimRight(u.Path, "/")))
 	if extension == "" && len(e.extensionsMatch) > 0 {
 		return false
 	}
