@@ -203,5 +203,12 @@ func queryParamsKey(rawURL string) string {
 		return rawURL
 	}
 	names := slices.Sorted(maps.Keys(u.Query()))
-	return u.Scheme + "://" + strings.ToLower(u.Host) + u.EscapedPath() + "?" + strings.Join(names, "&")
+	// Userinfo is part of who the request is for, and normalisation drops the
+	// default port, so it has to be carried into the key explicitly or two
+	// users' URLs would share a group.
+	userinfo := ""
+	if u.User != nil {
+		userinfo = u.User.String() + "@"
+	}
+	return u.Scheme + "://" + userinfo + u.Host + u.EscapedPath() + "?" + strings.Join(names, "&")
 }

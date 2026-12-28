@@ -60,3 +60,21 @@ func TestValidatePathDecodesRelativeEscapesOnce(t *testing.T) {
 		t.Error("an absolute path must not be decoded a second time")
 	}
 }
+
+// A semicolon can be part of a file name, so the literal reading is kept beside
+// the parameter-stripped one instead of replacing it.
+func TestValidatePathKeepsLiteralSemicolonExtensions(t *testing.T) {
+	validator := NewValidator(nil, nil, false)
+	for _, item := range []string{"/a;b.jpg", "/a%3Bb.jpg", "https://example.com/a;b.png"} {
+		if validator.ValidatePath(item) {
+			t.Errorf("%q passed the default filter; its literal extension is media", item)
+		}
+	}
+	matcher := NewValidator([]string{"php"}, nil, true)
+	if !matcher.ValidatePath("/a;b.php") {
+		t.Error("a literal .php after a semicolon should match")
+	}
+	if matcher.ValidatePath("/a;b.html") {
+		t.Error("a literal .html must not match a php list")
+	}
+}

@@ -66,18 +66,27 @@ func (e *Validator) ValidatePath(item string) bool {
 			itemPath = decoded
 		}
 	}
-	extension := fileExtension(strings.TrimRight(itemPath, "/"))
-	if extension == "" && len(e.extensionsMatch) > 0 {
+	trimmed := strings.TrimRight(itemPath, "/")
+	// Two readings of the same path. The stripped one sees through a path
+	// parameter ("/a.jpg;v=1" is an image); the literal one keeps a semicolon
+	// that is part of the file name ("/a;b.jpg" is an image too). A path is
+	// filtered if either reading is filtered, and matched if either matches,
+	// so neither reading can be used to slip past the other.
+	stripped := fileExtension(trimmed)
+	literal := strings.ToLower(path.Ext(trimmed))
+	if stripped == "" && literal == "" && len(e.extensionsMatch) > 0 {
 		return false
 	}
 	if len(e.extensionsMatch) > 0 {
-		if _, ok := e.extensionsMatch[extension]; ok {
-			return true
-		}
-		return false
+		_, matchedStripped := e.extensionsMatch[stripped]
+		_, matchedLiteral := e.extensionsMatch[literal]
+		return matchedStripped || matchedLiteral
 	}
 
-	if _, ok := e.extensionsFilter[extension]; ok {
+	if _, filtered := e.extensionsFilter[stripped]; filtered {
+		return false
+	}
+	if _, filtered := e.extensionsFilter[literal]; filtered {
 		return false
 	}
 	return true

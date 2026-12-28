@@ -69,3 +69,16 @@ func TestDedupeKeyKeepsTheIPv6ZoneCase(t *testing.T) {
 		t.Fatal("zone identifiers with different case name different interfaces")
 	}
 }
+
+// Two users' URLs are two resources, even after the default port is dropped.
+func TestQueryParamsKeyKeepsUserinfo(t *testing.T) {
+	alice := queryParamsKey("http://userA@example.com:80/a?id=1")
+	bob := queryParamsKey("http://userB@example.com/a?id=2")
+	if alice == bob {
+		t.Fatalf("two users' urls share a parameter group: %q", alice)
+	}
+	sameUser := queryParamsKey("http://userA@example.com/a?id=2")
+	if alice != sameUser {
+		t.Fatalf("the same user's default-port variant should share a group: %q vs %q", alice, sameUser)
+	}
+}
