@@ -1,0 +1,56 @@
+name: 📊 URL Bench
+
+on:
+  workflow_dispatch:
+    inputs:
+      domains:
+        description: domains to search, comma separated
+        default: hackerone.com,projectdiscovery.io
+      sources:
+        description: sources to compare, comma separated (wayback, commoncrawl, urlscan)
+        default: wayback
+      runs:
+        description: runs of each tool
+        default: "3"
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: URL Bench
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      GAU: v2.2.4
+      WAYMORE: "9.1"
+      DOMAINS: ${{ inputs.domains }}
+      SOURCES: ${{ inputs.sources }}
+      RUNS: ${{ inputs.runs }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: projectdiscovery/actions/setup/go@v1
+
+      - name: Build urlfinder
+        run: go build -o "$RUNNER_TEMP/urlfinder" ./cmd/urlfinder
+
+      - name: Install gau and waymore
+        run: |
+          GOBIN="$RUNNER_TEMP" go install "github.com/lc/gau/v2/cmd/gau@$GAU"
+          pipx install "waymore==$WAYMORE"
+
+      - name: Compare
+        run: |
+          go run ./cmd/tools/url-bench -domains "$DOMAINS" -sources "$SOURCES" -runs "$RUNS" \
+            -urlfinder "$RUNNER_TEMP/urlfinder" -gau "$RUNNER_TEMP/gau" -out url-bench
+          { echo "urlfinder ${GITHUB_SHA::7}, gau $GAU, waymore $WAYMORE"; cat url-bench/report.md; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload URLs and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: url-bench
+          path: url-bench/
