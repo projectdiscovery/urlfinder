@@ -110,6 +110,55 @@ func TestGetURLsRetriesFailedPageCount(t *testing.T) {
 	}
 }
 
+// The index server answers 404 for a page without captures that match the filters
+func TestGetURLsSkipsPagesWithoutCaptures(t *testing.T) {
+	var pageRequests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		if query.Get("showNumPages") == "true" {
+			_, _ = fmt.Fprint(w, `{"pages": 3, "pageSize": 1, "blocks": 3}`)
+			return
+		}
+		pageRequests.Add(1)
+		if query.Get("page") != "1" {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = fmt.Fprintln(w, `{"message": "No Captures found for: example.com"}`)
+			return
+		}
+		_, _ = fmt.Fprintln(w, "https://example.com/b")
+	}))
+	defer server.Close()
+
+	urls, errs := getURLs(t, server)
+	if want := []string{"https://example.com/b"}; !slices.Equal(urls, want) {
+		t.Errorf("urls = %v, want %v", urls, want)
+	}
+	if errs != 0 {
+		t.Errorf("errors = %d, want 0", errs)
+	}
+	if got := pageRequests.Load(); got != 3 {
+		t.Errorf("page requests = %d, want 3, one for each page", got)
+	}
+}
+
+// The page count is 0 for a domain without captures, so a 404 there is a failure
+func TestGetURLsReportsMissingIndex(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	urls, errs := getURLs(t, server)
+	if len(urls) != 0 || errs != 1 {
+		t.Errorf("urls = %v, errors = %d, want no urls and 1 error", urls, errs)
+	}
+	if got := requests.Load(); got != 1 {
+		t.Errorf("requests = %d, want 1", got)
+	}
+}
+
 func TestGetURLsKeepsURLsAsArchived(t *testing.T) {
 	archived := []string{"https://example.com/a?q=a+b&next=%2Fx%26y%3D1", "https://example.com/100%"}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
