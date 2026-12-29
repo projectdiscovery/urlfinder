@@ -22,6 +22,7 @@ func TestManagerValidate(t *testing.T) {
 		require.NoError(t, err, "could not validate url")
 		require.False(t, validated, "could not get correct out-scope validation")
 	})
+
 	t.Run("host", func(t *testing.T) {
 		t.Run("dn", func(t *testing.T) {
 			manager, err := NewManager(nil, nil, "dn", false)
@@ -32,6 +33,7 @@ func TestManagerValidate(t *testing.T) {
 			require.NoError(t, err, "could not validate host")
 			require.True(t, validated, "could not get correct in-scope validation")
 		})
+
 		t.Run("rdn", func(t *testing.T) {
 			manager, err := NewManager(nil, nil, "rdn", false)
 			require.NoError(t, err, "could not create scope manager")
@@ -41,22 +43,53 @@ func TestManagerValidate(t *testing.T) {
 			require.NoError(t, err, "could not validate host")
 			require.True(t, validated, "could not get correct in-scope validation")
 		})
+
 		t.Run("rdn-label-boundary", func(t *testing.T) {
 			manager, err := NewManager(nil, nil, "rdn", false)
 			require.NoError(t, err, "could not create scope manager")
 
-			for host, want := range map[string]bool{
-				"https://example.com/":         true,
-				"https://www.example.com/":     true,
-				"https://badexample.com/":      false,
-				"https://example.com.evil.io/": false,
-			} {
-				parsed, _ := urlutil.Parse(host)
-				validated, err := manager.Validate(parsed.URL, "example.com")
-				require.NoError(t, err, "could not validate host")
-				require.Equal(t, want, validated, host)
+			testCases := []struct {
+				host string
+				root string
+				want bool
+			}{
+				// Valid domains and subdomains
+				{"https://example.com/", "example.com", true},
+				{"https://www.example.com/", "example.com", true},
+				{"https://deep.sub.example.com/", "example.com", true},
+
+				// Case-insensitive matching
+				{"https://EXAMPLE.COM/", "example.com", true},
+				{"https://api.EXAMPLE.COM/", "example.com", true},
+
+				// Trailing dot on hostname only
+				{"https://example.com./", "example.com", true},
+				{"https://api.example.com./", "example.com", true},
+
+				// Trailing dot on target only
+				{"https://api.example.com/", "example.com.", true},
+
+				// Trailing dots on both hostname and target
+				{"https://api.example.com./", "example.com.", true},
+
+				// Lookalike domains must be rejected
+				{"https://badexample.com/", "example.com", false},
+				{"https://totallyfakeexample.com/", "example.com", false},
+				{"https://example.com.evil.net/", "example.com", false},
+				{"https://evil-example.com/", "example.com", false},
+			}
+
+			for _, tc := range testCases {
+				parsed, err := urlutil.Parse(tc.host)
+				require.NoError(t, err, "could not parse host: %s", tc.host)
+
+				validated, err := manager.Validate(parsed.URL, tc.root)
+				require.NoError(t, err, "could not validate host: %s", tc.host)
+
+				require.Equal(t, tc.want, validated, "host=%s root=%s", tc.host, tc.root)
 			}
 		})
+
 		t.Run("case-insensitive", func(t *testing.T) {
 			for _, field := range []string{"dn", "rdn"} {
 				manager, err := NewManager(nil, nil, field, false)
@@ -78,6 +111,7 @@ func TestManagerValidate(t *testing.T) {
 				}
 			}
 		})
+
 		t.Run("localhost", func(t *testing.T) {
 			manager, err := NewManager(nil, nil, "rdn", false)
 			require.NoError(t, err, "could not create scope manager")
@@ -87,6 +121,7 @@ func TestManagerValidate(t *testing.T) {
 			require.NoError(t, err, "could not validate host")
 			require.True(t, validated, "could not get correct in-scope validation")
 		})
+
 		t.Run("fqdn", func(t *testing.T) {
 			manager, err := NewManager(nil, nil, "fqdn", false)
 			require.NoError(t, err, "could not create scope manager")
@@ -124,6 +159,7 @@ func TestValidateDNSZonedIPv6AndCustomScope(t *testing.T) {
 
 			parsed, err := urlutil.Parse("http://[::1%25.example.com]/")
 			require.NoError(t, err)
+
 			validated, err := manager.Validate(parsed.URL, "example.com")
 			require.NoError(t, err)
 			require.False(t, validated, "field=%s allowed zoned IPv6 %q", field, parsed.Hostname())
@@ -136,6 +172,7 @@ func TestValidateDNSZonedIPv6AndCustomScope(t *testing.T) {
 
 		parsed, err := urlutil.Parse("http://[::1%25.example.com]/")
 		require.NoError(t, err)
+
 		validated, err := manager.Validate(parsed.URL, "example.com")
 		require.NoError(t, err)
 		require.False(t, validated, "custom regex matched zoned IPv6 %q", parsed.Hostname())
@@ -147,6 +184,7 @@ func TestValidateDNSZonedIPv6AndCustomScope(t *testing.T) {
 
 		parsed, err := urlutil.Parse("http://127.0.0.1/")
 		require.NoError(t, err)
+
 		validated, err := manager.Validate(parsed.URL, "127.0.0.1")
 		require.NoError(t, err)
 		require.False(t, validated, "custom regex fell through to IP equality")
@@ -168,6 +206,7 @@ func TestValidateDNSIPEquality(t *testing.T) {
 		{"example.com", "127.0.0.1", false},
 		{"127.0.0.1", "example.com", false},
 	}
+
 	for _, c := range cases {
 		got, err := manager.validateDNS(c.host, c.root)
 		require.NoError(t, err)
