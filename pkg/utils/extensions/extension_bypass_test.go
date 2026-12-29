@@ -65,7 +65,12 @@ func TestValidatePathDecodesRelativeEscapesOnce(t *testing.T) {
 // the parameter-stripped one instead of replacing it.
 func TestValidatePathKeepsLiteralSemicolonExtensions(t *testing.T) {
 	validator := NewValidator(nil, nil, false)
-	for _, item := range []string{"/a;b.jpg", "/a%3Bb.jpg", "https://example.com/a;b.png"} {
+	for _, item := range []string{
+		"/a;b.jpg", "/a%3Bb.jpg", "https://example.com/a;b.png",
+		// A parameter after a media extension, with a text extension behind it
+		// or a dot before the parameter: both readings have to be consulted.
+		"/a.jpg;v=1.txt", "/a.jpg.;v=1",
+	} {
 		if validator.ValidatePath(item) {
 			t.Errorf("%q passed the default filter; its literal extension is media", item)
 		}
