@@ -89,6 +89,20 @@ func (r *ResolutionPool) InitWildcards(url string) error {
 	return nil
 }
 
+// wildcardOnly reports whether every address the host resolved to is one the
+// wildcard answers with.
+func wildcardOnly(hosts []string, wildcardIPs map[string]struct{}) bool {
+	if len(hosts) == 0 {
+		return false
+	}
+	for _, host := range hosts {
+		if _, ok := wildcardIPs[host]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
 func (r *ResolutionPool) resolveWorker() {
 	for task := range r.Tasks {
 		if !r.removeWildcard {
@@ -106,18 +120,10 @@ func (r *ResolutionPool) resolveWorker() {
 			continue
 		}
 
-		var skip bool
-		for _, host := range hosts {
-			// Ignore the host if it exists in wildcard ips map
-			if _, ok := r.wildcardIPs[host]; ok {
-				skip = true
-				break
-			}
+		if wildcardOnly(hosts, r.wildcardIPs) {
+			continue
 		}
-
-		if !skip {
-			r.Results <- Result{Type: Url, Host: task.Host, IP: hosts[0], Source: task.Source}
-		}
+		r.Results <- Result{Type: Url, Host: task.Host, IP: hosts[0], Source: task.Source}
 	}
 	r.wg.Done()
 }
