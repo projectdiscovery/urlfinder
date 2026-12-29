@@ -3,6 +3,7 @@ package agent
 import (
 	"github.com/projectdiscovery/urlfinder/pkg/source"
 	"github.com/projectdiscovery/urlfinder/pkg/source/alienvault"
+	"github.com/projectdiscovery/urlfinder/pkg/source/arquivo"
 	"github.com/projectdiscovery/urlfinder/pkg/source/commoncrawl"
 	"github.com/projectdiscovery/urlfinder/pkg/source/urlscan"
 	"github.com/projectdiscovery/urlfinder/pkg/source/virustotal"
@@ -12,6 +13,7 @@ import (
 
 var AllSources = map[string]source.Source{
 	"alienvault":     &alienvault.Source{},
+	"arquivo":        &arquivo.Source{},
 	"commoncrawl":    &commoncrawl.Source{},
 	"urlscan":        &urlscan.Source{},
 	"waybackarchive": &waybackarchive.Source{},
