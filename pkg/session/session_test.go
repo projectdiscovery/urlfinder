@@ -370,3 +370,53 @@ func TestRedirectDropsKeyHeaderAfterTheChainReturnsToTLS(t *testing.T) {
 		t.Fatalf("key header came back on the TLS hop after a plaintext one: %q", key)
 	}
 }
+
+// A Location can carry credentials as userinfo, and net/http turns them into an
+// Authorization header of its own before the transport runs, so a hop that
+// leaves the host or the scheme must clear them too.
+func TestRedirectDropsLocationUserinfo(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		url  func(destinationURL string) string
+	}{
+		{"downgrade", func(u string) string { return u }},
+		{"other host", func(u string) string {
+			_, port, err := net.SplitHostPort(strings.TrimPrefix(u, "http://"))
+			if err != nil {
+				return u
+			}
+			return "http://" + net.JoinHostPort("localhost", port)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got string
+			var hit bool
+			destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				hit = true
+				got = r.Header.Get("Authorization")
+			}))
+			defer destination.Close()
+
+			u, err := url.Parse(tc.url(destination.URL))
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			u.User = url.UserPassword("locuser", "locpass")
+
+			origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, u.String(), http.StatusFound)
+			}))
+			defer origin.Close()
+
+			sess, ctx := newTestSession(t)
+			getTLS(t, sess, ctx, origin.URL)
+
+			if !hit {
+				t.Fatal("the hop was never followed")
+			}
+			if got != "" {
+				t.Fatalf("Location userinfo became an Authorization header in clear: %q", got)
+			}
+		})
+	}
+}

@@ -111,6 +111,10 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 		}
 	}
 	req.Header = kept
+	// A Location can carry credentials as userinfo, and net/http turns them into
+	// an Authorization header of its own before the transport runs, so keeping
+	// only the safe headers is not enough on its own.
+	req.URL.User = nil
 	return nil
 }
 
