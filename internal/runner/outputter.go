@@ -177,24 +177,37 @@ func writeJSONHost(input string, results map[string]resolve.HostEntry, writer io
 	return nil
 }
 
-// WriteSourceHost writes the output list of url to an io.Writer
-func (o *OutputWriter) WriteSourceHost(input string, sourceMap map[string]map[string]struct{}, writer io.Writer) error {
+// WriteSourceHost writes the output list of url to an io.Writer.
+//
+// sourceMap is keyed by the queue's URL identity, so the key is not always the
+// URL a source returned. urls holds the first-seen spelling for each key, and
+// that is what gets printed: the identity decides what is one resource, never
+// how a resource is written.
+func (o *OutputWriter) WriteSourceHost(input string, sourceMap map[string]map[string]struct{}, urls map[string]resolve.HostEntry, writer io.Writer) error {
 	var err error
 	if o.JSON {
-		err = writeSourceJSONHost(input, sourceMap, writer)
+		err = writeSourceJSONHost(input, sourceMap, urls, writer)
 	} else {
-		err = writeSourcePlainHost(input, sourceMap, writer)
+		err = writeSourcePlainHost(input, sourceMap, urls, writer)
 	}
 	return err
 }
 
-func writeSourceJSONHost(input string, sourceMap map[string]map[string]struct{}, writer io.Writer) error {
+// displayURL returns the first-seen spelling for a queue key.
+func displayURL(key string, urls map[string]resolve.HostEntry) string {
+	if entry, ok := urls[key]; ok && entry.Host != "" {
+		return entry.Host
+	}
+	return key
+}
+
+func writeSourceJSONHost(input string, sourceMap map[string]map[string]struct{}, urls map[string]resolve.HostEntry, writer io.Writer) error {
 	encoder := jsoniter.NewEncoder(writer)
 
 	var data jsonSourcesResult
 
-	for host, sources := range sourceMap {
-		data.Url = host
+	for key, sources := range sourceMap {
+		data.Url = displayURL(key, urls)
 		data.Input = input
 		keys := make([]string, 0, len(sources))
 		for source := range sources {
@@ -210,12 +223,12 @@ func writeSourceJSONHost(input string, sourceMap map[string]map[string]struct{},
 	return nil
 }
 
-func writeSourcePlainHost(_ string, sourceMap map[string]map[string]struct{}, writer io.Writer) error {
+func writeSourcePlainHost(_ string, sourceMap map[string]map[string]struct{}, urls map[string]resolve.HostEntry, writer io.Writer) error {
 	bufwriter := bufio.NewWriter(writer)
 	sb := &strings.Builder{}
 
-	for host, sources := range sourceMap {
-		sb.WriteString(host)
+	for key, sources := range sourceMap {
+		sb.WriteString(displayURL(key, urls))
 		sb.WriteString(",[")
 		sourcesString := ""
 		for source := range sources {

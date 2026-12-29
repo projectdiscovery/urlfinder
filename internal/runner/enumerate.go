@@ -77,38 +77,43 @@ func (r *Runner) EnumerateSingleQueryWithCtx(ctx context.Context, query string, 
 					continue
 				}
 
+				// The queue is keyed by the URL's identity, not its spelling:
+				// sources hand back the same resource with different case, a
+				// default port or a fragment, and each copy used to print.
+				key := dedupeKey(url)
+
 				if matchUrl := r.filterAndMatchUrl(url); matchUrl {
 					if r.options.extensionValidator != nil && !r.options.extensionValidator.ValidatePath(url) {
 						gologger.Debug().Msgf("`%v` filtered by extension. skipping", url)
 						continue
 					}
-					if _, ok := uniqueMap[url]; !ok {
+					if _, ok := uniqueMap[key]; !ok {
 						if r.options.IgnoreQueryParams {
-							key := queryParamsKey(url)
-							if _, seen := queryParamKeys[key]; seen {
+							queryKey := queryParamsKey(url)
+							if _, seen := queryParamKeys[queryKey]; seen {
 								gologger.Debug().Msgf("`%v` differs from a kept url only in parameter values. skipping", url)
 								continue
 							}
-							queryParamKeys[key] = struct{}{}
+							queryParamKeys[queryKey] = struct{}{}
 						}
-						sourceMap[url] = make(map[string]struct{})
+						sourceMap[key] = make(map[string]struct{})
 					}
 
 					// Log the verbose message about the found url per source
-					if _, ok := sourceMap[url][result.Source]; !ok {
+					if _, ok := sourceMap[key][result.Source]; !ok {
 						gologger.Verbose().Label(result.Source).Msg(url)
 					}
 
-					sourceMap[url][result.Source] = struct{}{}
+					sourceMap[key][result.Source] = struct{}{}
 
 					// Check if the url is a duplicate. If not,
 					// send the url for resolution.
-					if _, ok := uniqueMap[url]; ok {
+					if _, ok := uniqueMap[key]; ok {
 						continue
 					}
 
 					hostEntry := resolve.HostEntry{Query: query, Host: url, Source: result.Source}
-					uniqueMap[url] = hostEntry
+					uniqueMap[key] = hostEntry
 				}
 			}
 		}
@@ -121,7 +126,7 @@ func (r *Runner) EnumerateSingleQueryWithCtx(ctx context.Context, query string, 
 	var err error
 	for _, writer := range writers {
 		if r.options.CaptureSources {
-			err = outputWriter.WriteSourceHost(query, sourceMap, writer)
+			err = outputWriter.WriteSourceHost(query, sourceMap, uniqueMap, writer)
 		} else {
 			err = outputWriter.WriteHost(query, uniqueMap, writer)
 		}
@@ -191,10 +196,19 @@ func (r *Runner) filterAndMatchUrl(url string) bool {
 // queryParamsKey identifies a url by its host, path and parameter names, so
 // urls that differ only in parameter values share a key
 func queryParamsKey(rawURL string) string {
-	u, err := urlpkg.Parse(rawURL)
+	// Normalised first, so a default port or host case cannot put two spellings
+	// of one resource into different parameter groups while the queue merges them.
+	u, err := urlpkg.Parse(dedupeKey(rawURL))
 	if err != nil {
 		return rawURL
 	}
 	names := slices.Sorted(maps.Keys(u.Query()))
-	return u.Scheme + "://" + strings.ToLower(u.Host) + u.EscapedPath() + "?" + strings.Join(names, "&")
+	// Userinfo is part of who the request is for, and normalisation drops the
+	// default port, so it has to be carried into the key explicitly or two
+	// users' URLs would share a group.
+	userinfo := ""
+	if u.User != nil {
+		userinfo = u.User.String() + "@"
+	}
+	return u.Scheme + "://" + userinfo + u.Host + u.EscapedPath() + "?" + strings.Join(names, "&")
 }
