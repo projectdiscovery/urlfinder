@@ -163,7 +163,16 @@ func (m *Manager) validateDNS(hostname, rootHostname string) (bool, error) {
 			// matching every host (strings.Contains(x, "") is always true)
 			return hostname == rdn || strings.HasSuffix(hostname, "."+rdn), nil
 		}
-		return strings.Contains(hostname, dn), nil
+		// the domain name of the host is compared, not any label of the
+		// hostname: a host under another domain whose subdomain is spelled
+		// like the target, such as example.com.evil.net, is not the target's
+		// domain name, and a name that merely contains it, such as
+		// testanother.com for test.com, is a different name.
+		_, hostDN, err := getDomainRDNandRDN(strings.TrimSuffix(hostname, "."))
+		if err != nil {
+			return false, nil
+		}
+		return hostDN == dn, nil
 	case rdnDnsScopeField:
 		return hostname == rdn || strings.HasSuffix(hostname, "."+rdn), nil
 	}

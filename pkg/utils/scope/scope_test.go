@@ -28,10 +28,22 @@ func TestManagerValidate(t *testing.T) {
 			manager, err := NewManager(nil, nil, "dn", false)
 			require.NoError(t, err, "could not create scope manager")
 
-			parsed, _ := urlutil.Parse("https://testanother.com/index.php")
-			validated, err := manager.Validate(parsed.URL, "test.com")
-			require.NoError(t, err, "could not validate host")
-			require.True(t, validated, "could not get correct in-scope validation")
+			// the domain name is compared, so a name that merely contains
+			// the target's is a different name and out of scope
+			for host, want := range map[string]bool{
+				"https://test.com/":          true,
+				"https://a.test.com/":        true,
+				"https://test.net/":          true,
+				"https://test.co.uk/":        true,
+				"https://testanother.com/":   false,
+				"https://notexample.com/":    false,
+				"https://test.com.evil.net/": false,
+			} {
+				parsed, _ := urlutil.Parse(host)
+				validated, err := manager.Validate(parsed.URL, "test.com")
+				require.NoError(t, err, "could not validate host")
+				require.Equal(t, want, validated, host)
+			}
 		})
 
 		t.Run("rdn", func(t *testing.T) {
