@@ -93,14 +93,15 @@ func NewSession(query string, proxy string, multiRateLimiter *ratelimit.MultiLim
 // redirectSafeHeaders are the headers the session sets itself, none of them secret
 var redirectSafeHeaders = []string{"User-Agent", "Accept", "Accept-Language", "Connection", "Content-Type"}
 
-// checkRedirect drops caller headers on a hop to another host. Go strips only
-// Authorization and Cookie there, so custom key headers like urlscan's API-Key
-// would otherwise reach whatever host the response redirects to.
+// checkRedirect drops caller headers on a hop to another host, and on a hop
+// that leaves TLS. Go strips only Authorization and Cookie there, so custom key
+// headers like urlscan's API-Key would otherwise reach whatever host the
+// response redirects to, or the same host over a plain connection.
 func checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return errors.New("stopped after 10 redirects")
 	}
-	if strings.EqualFold(req.URL.Hostname(), via[0].URL.Hostname()) {
+	if strings.EqualFold(req.URL.Hostname(), via[0].URL.Hostname()) && !leftTLS(req, via) {
 		return nil
 	}
 	kept := http.Header{}
@@ -111,6 +112,23 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 	}
 	req.Header = kept
 	return nil
+}
+
+// leftTLS reports whether the hop goes to plain http from a chain that was on
+// https. The host is unchanged by such a hop; what changes is that the request
+// line and every header after it travel in clear, so the headers this session
+// set do not follow it. A chain that starts on plain http is untouched, and
+// once a redirect has left TLS the rule holds for the rest of the chain.
+func leftTLS(req *http.Request, via []*http.Request) bool {
+	if req.URL == nil || !strings.EqualFold(req.URL.Scheme, "http") {
+		return false
+	}
+	for _, hop := range via {
+		if hop != nil && hop.URL != nil && strings.EqualFold(hop.URL.Scheme, "https") {
+			return true
+		}
+	}
+	return false
 }
 
 // Get makes a GET request to a URL with extended parameters

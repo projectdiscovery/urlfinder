@@ -250,3 +250,95 @@ func TestDiscardHTTPResponseClosesBodyOnReadErrorAndNilBody(t *testing.T) {
 		t.Fatal("response body was not closed after drain read error")
 	}
 }
+
+// getTLS makes the same request through a session that trusts the fixture's
+// certificate, so a TLS origin can be the start of the redirect chain.
+func getTLS(t *testing.T, sess *Session, ctx context.Context, getURL string) {
+	t.Helper()
+	sess.Client.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
+	resp, err := sess.Get(ctx, getURL, "", map[string]string{"X-Api-Key": "secret"})
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	sess.DiscardHTTPResponse(resp)
+}
+
+// downgradeChain serves a TLS origin that redirects to a plain server on the
+// same host, with plainHops servers in between, and records what the last one
+// received.
+func downgradeChain(t *testing.T, plainHops int) (string, func() (string, string)) {
+	t.Helper()
+
+	var key, agent string
+	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key = r.Header.Get("X-Api-Key")
+		agent = r.Header.Get("User-Agent")
+	}))
+	t.Cleanup(destination.Close)
+
+	next := destination.URL
+	for i := 0; i < plainHops; i++ {
+		target := next
+		middle := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, target, http.StatusFound)
+		}))
+		t.Cleanup(middle.Close)
+		next = middle.URL
+	}
+
+	origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, next, http.StatusFound)
+	}))
+	t.Cleanup(origin.Close)
+
+	return origin.URL, func() (string, string) { return key, agent }
+}
+
+// A hop that leaves TLS keeps the host and loses the protection, so the headers
+// this session set do not follow it, while a header that carries no secret does.
+func TestRedirectDropsKeyHeaderOnDowngrade(t *testing.T) {
+	url, seen := downgradeChain(t, 0)
+	sess, ctx := newTestSession(t)
+	getTLS(t, sess, ctx, url)
+
+	key, agent := seen()
+	if key != "" {
+		t.Fatalf("key header was sent in clear after the downgrade: %q", key)
+	}
+	if agent == "" {
+		t.Fatal("session headers should still be sent after a downgrade")
+	}
+}
+
+// The rule holds for the rest of the chain: a second hop that comes from a plain
+// connection does not make the header safe to send again.
+func TestRedirectDropsKeyHeaderForTheRestOfTheChain(t *testing.T) {
+	url, seen := downgradeChain(t, 1)
+	sess, ctx := newTestSession(t)
+	getTLS(t, sess, ctx, url)
+
+	if key, _ := seen(); key != "" {
+		t.Fatalf("key header came back on the second plain hop: %q", key)
+	}
+}
+
+// The control: a redirect that stays on TLS keeps the header, so the rule is
+// about the downgrade and not about redirects in general.
+func TestRedirectKeepsKeyHeaderOnTLS(t *testing.T) {
+	var key string
+	destination := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key = r.Header.Get("X-Api-Key")
+	}))
+	defer destination.Close()
+	origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, destination.URL, http.StatusFound)
+	}))
+	defer origin.Close()
+
+	sess, ctx := newTestSession(t)
+	getTLS(t, sess, ctx, origin.URL)
+
+	if key != "secret" {
+		t.Fatalf("key header on a TLS hop = %q, want it kept", key)
+	}
+}
