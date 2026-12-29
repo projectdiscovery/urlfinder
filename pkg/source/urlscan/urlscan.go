@@ -206,19 +206,19 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 				return
 			}
 			received += len(data.Results)
+
+			next, err := buildSearchAfter(data.Results[len(data.Results)-1])
+			if err == nil && next == searchAfter {
+				fail(fmt.Errorf("urlscan returned the same page after %q", next))
+				return
+			}
 			// a page can be shorter than requested, so its length does not tell
 			// whether it is the last one
 			if !data.HasMore && received >= data.Total {
 				return
 			}
-
-			next, err := buildSearchAfter(data.Results[len(data.Results)-1])
 			if err != nil {
 				fail(err)
-				return
-			}
-			if next == searchAfter {
-				fail(fmt.Errorf("urlscan returned the same page after %q", next))
 				return
 			}
 			searchAfter = next

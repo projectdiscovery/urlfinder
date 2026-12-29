@@ -375,19 +375,24 @@ func TestRunRejectsInvalidPagination(t *testing.T) {
 }
 
 func TestRunStopsOnRepeatedPage(t *testing.T) {
-	row := `{"results":[{"page":{"url":"https://example.com/"},"sort":[1,"id"]}],"total":10,"has_more":false}`
-	var requests int
-	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-		requests++
-		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(row))}, nil
-	})}
-	src := &Source{}
-	var last source.Result
-	for result := range src.Run(context.WithValue(t.Context(), session.CtxSourceArg, src.Name()), "example.com", newTestSession(t, client)) {
-		last = result
-	}
-	if last.Type != source.Error || requests != 2 {
-		t.Fatalf("last result = %#v after %d requests, want an error after 2", last, requests)
+	// with a total of 2 the repeated page looks like the last one
+	for _, total := range []int{2, 10} {
+		t.Run(fmt.Sprintf("total %d", total), func(t *testing.T) {
+			row := fmt.Sprintf(`{"results":[{"page":{"url":"https://example.com/"},"sort":[1,"id"]}],"total":%d,"has_more":false}`, total)
+			var requests int
+			client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				requests++
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(row))}, nil
+			})}
+			src := &Source{}
+			var last source.Result
+			for result := range src.Run(context.WithValue(t.Context(), session.CtxSourceArg, src.Name()), "example.com", newTestSession(t, client)) {
+				last = result
+			}
+			if last.Type != source.Error || requests != 2 {
+				t.Fatalf("last result = %#v after %d requests, want an error after 2", last, requests)
+			}
+		})
 	}
 }
 
