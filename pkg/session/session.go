@@ -114,21 +114,30 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// leftTLS reports whether the hop goes to plain http from a chain that was on
-// https. The host is unchanged by such a hop; what changes is that the request
-// line and every header after it travel in clear, so the headers this session
-// set do not follow it. A chain that starts on plain http is untouched, and
-// once a redirect has left TLS the rule holds for the rest of the chain.
+// leftTLS reports whether the chain has been through a plain http hop after an
+// https one. The host can be unchanged by such a hop; what changes is that the
+// request line and every header after it travelled in clear, so the headers this
+// session set do not follow the chain again, not even on a later hop that is
+// back on TLS: a plaintext response can point at another TLS endpoint on the
+// same hostname. A chain that starts on plain http is untouched until it reaches
+// TLS and leaves it.
 func leftTLS(req *http.Request, via []*http.Request) bool {
-	if req.URL == nil || !strings.EqualFold(req.URL.Scheme, "http") {
-		return false
-	}
+	sawTLS := false
 	for _, hop := range via {
-		if hop != nil && hop.URL != nil && strings.EqualFold(hop.URL.Scheme, "https") {
+		if hop == nil || hop.URL == nil {
+			continue
+		}
+		if strings.EqualFold(hop.URL.Scheme, "https") {
+			sawTLS = true
+			continue
+		}
+		if sawTLS && strings.EqualFold(hop.URL.Scheme, "http") {
+			// the chain has already been through a plaintext hop
 			return true
 		}
 	}
-	return false
+	// the hop being prepared leaves TLS now
+	return sawTLS && req.URL != nil && strings.EqualFold(req.URL.Scheme, "http")
 }
 
 // Get makes a GET request to a URL with extended parameters

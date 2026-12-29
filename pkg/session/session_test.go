@@ -342,3 +342,31 @@ func TestRedirectKeepsKeyHeaderOnTLS(t *testing.T) {
 		t.Fatalf("key header on a TLS hop = %q, want it kept", key)
 	}
 }
+
+// The rule holds for the rest of the chain: once a redirect has been through
+// plain http, a later hop that is back on TLS does not make the header safe to
+// attach again, because the plaintext response chose where the chain went.
+func TestRedirectDropsKeyHeaderAfterTheChainReturnsToTLS(t *testing.T) {
+	var key string
+	destination := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key = r.Header.Get("X-Api-Key")
+	}))
+	defer destination.Close()
+
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, destination.URL, http.StatusFound)
+	}))
+	defer plain.Close()
+
+	origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, plain.URL, http.StatusFound)
+	}))
+	defer origin.Close()
+
+	sess, ctx := newTestSession(t)
+	getTLS(t, sess, ctx, origin.URL)
+
+	if key != "" {
+		t.Fatalf("key header came back on the TLS hop after a plaintext one: %q", key)
+	}
+}
