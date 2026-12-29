@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"testing"
@@ -83,6 +85,28 @@ func TestEnumerateReportsSourcesCutOffByMaxEnumTime(t *testing.T) {
 	}
 	if !slices.Equal(cutOff, []string{"slow"}) {
 		t.Errorf("cut off sources = %v, want [slow]", cutOff)
+	}
+}
+
+func TestEnumerateStopsWaitingForRateLimitAtMaxEnumTime(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer server.Close()
+	src := &fakeRequestSource{fakeSource: fakeSource{name: "limited"}, url: server.URL, requests: 2}
+	a := &Agent{sources: []source.Source{src}}
+
+	start := time.Now()
+	var cutOff bool
+	for result := range a.EnumerateUrlsWithCtx(t.Context(), "example.com", "", 0, 5, 100*time.Millisecond, WithCustomRateLimit(testRateLimitWithDuration("limited", 1, 5*time.Second))) {
+		cutOff = cutOff || errors.Is(result.Error, ErrMaxEnumTime)
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("enumeration took %s with a maximum of 100ms", took)
+	}
+	if !cutOff {
+		t.Error("the source is not reported as cut off")
+	}
+	if src.sent != 1 {
+		t.Errorf("sent %d requests, want 1", src.sent)
 	}
 }
 
@@ -171,6 +195,29 @@ type fakeStatusSource struct{ fakeSource }
 func (s *fakeStatusSource) SupportsStatusCodes() {}
 
 func (s *fakeDatedSource) SupportsDateRange() {}
+
+// fakeRequestSource sends its requests one after another through the session
+type fakeRequestSource struct {
+	fakeSource
+	url      string
+	requests int
+	sent     int
+}
+
+func (s *fakeRequestSource) Run(ctx context.Context, _ string, sess *session.Session) <-chan source.Result {
+	results := make(chan source.Result)
+	go func() {
+		defer close(results)
+		for range s.requests {
+			resp, err := sess.SimpleGet(ctx, s.url)
+			sess.DiscardHTTPResponse(resp)
+			if err == nil {
+				s.sent++
+			}
+		}
+	}()
+	return results
+}
 
 type fakeSource struct {
 	name        string

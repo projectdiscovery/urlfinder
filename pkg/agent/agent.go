@@ -191,6 +191,19 @@ func (a *Agent) EnumerateUrlsWithCtx(ctx context.Context, query string, proxy st
 			return
 		}
 
+		// maxEnumTime <= 0 means no time limit for SDK callers; WithTimeoutCause
+		// would expire the context immediately and cut off every source.
+		// Branches are mutually exclusive so no CancelFunc is discarded.
+		var cancel context.CancelFunc
+		if maxEnumTime > 0 {
+			ctx, cancel = context.WithTimeoutCause(ctx, maxEnumTime, ErrMaxEnumTime)
+		} else {
+			ctx, cancel = context.WithCancel(ctx)
+		}
+		defer cancel()
+
+		// the limiter gets the same deadline, so that a source waiting for its next
+		// request does not outlast it
 		multiRateLimiter, err := a.buildMultiRateLimiter(ctx, rateLimit, enumerateOptions.customRateLimiter)
 		if err != nil {
 			results <- source.Result{
@@ -209,16 +222,6 @@ func (a *Agent) EnumerateUrlsWithCtx(ctx context.Context, query string, proxy st
 		sess.DateRange = enumerateOptions.dateRange
 		sess.PathPrefix = enumerateOptions.pathPrefix
 		sess.StatusCodes = enumerateOptions.statusCodes
-
-		// maxEnumTime <= 0 means no time limit for SDK callers; WithTimeoutCause
-		// would expire the context immediately and cut off every source.
-		// Branches are mutually exclusive so no CancelFunc is discarded.
-		var cancel context.CancelFunc
-		if maxEnumTime > 0 {
-			ctx, cancel = context.WithTimeoutCause(ctx, maxEnumTime, ErrMaxEnumTime)
-		} else {
-			ctx, cancel = context.WithCancel(ctx)
-		}
 
 		wg := &sync.WaitGroup{}
 		// Run each source in parallel on the target url
@@ -240,7 +243,6 @@ func (a *Agent) EnumerateUrlsWithCtx(ctx context.Context, query string, proxy st
 			}(runner)
 		}
 		wg.Wait()
-		cancel()
 	}()
 	return results
 }
