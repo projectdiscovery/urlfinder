@@ -143,6 +143,14 @@ func (m *Manager) validateDNS(hostname, rootHostname string) (bool, error) {
 	hostname = strings.ToLower(hostname)
 	rootHostname = strings.ToLower(rootHostname)
 
+	if m.fieldScope == rdnDnsScopeField {
+		// A trailing dot marks an absolute DNS name; it does not change the
+		// name's scope. Keep this normalization local to rdn so dn, fqdn, and
+		// custom-regex scope behavior remains unchanged.
+		hostname = strings.TrimSuffix(hostname, ".")
+		rootHostname = strings.TrimSuffix(rootHostname, ".")
+	}
+
 	rdn, dn, err := getDomainRDNandRDN(rootHostname)
 	if err != nil {
 		return false, err
