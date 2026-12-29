@@ -130,6 +130,8 @@ alienvault:
   - OTX_API_KEY
 ```
 
+Without a key, urlscan only searches the scans of the last 30 days.
+
 ## Examples
 
 ### Basic Usage
