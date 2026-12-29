@@ -93,14 +93,15 @@ func NewSession(query string, proxy string, multiRateLimiter *ratelimit.MultiLim
 // redirectSafeHeaders are the headers the session sets itself, none of them secret
 var redirectSafeHeaders = []string{"User-Agent", "Accept", "Accept-Language", "Connection", "Content-Type"}
 
-// checkRedirect drops caller headers on a hop to another host. Go strips only
-// Authorization and Cookie there, so custom key headers like urlscan's API-Key
-// would otherwise reach whatever host the response redirects to.
+// checkRedirect drops caller headers on a hop to another host, and on a hop
+// that leaves TLS. Go strips only Authorization and Cookie there, so custom key
+// headers like urlscan's API-Key would otherwise reach whatever host the
+// response redirects to, or the same host over a plain connection.
 func checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return errors.New("stopped after 10 redirects")
 	}
-	if strings.EqualFold(req.URL.Hostname(), via[0].URL.Hostname()) {
+	if strings.EqualFold(req.URL.Hostname(), via[0].URL.Hostname()) && !leftTLS(req, via) {
 		return nil
 	}
 	kept := http.Header{}
@@ -110,7 +111,37 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 		}
 	}
 	req.Header = kept
+	// A Location can carry credentials as userinfo, and net/http turns them into
+	// an Authorization header of its own before the transport runs, so keeping
+	// only the safe headers is not enough on its own.
+	req.URL.User = nil
 	return nil
+}
+
+// leftTLS reports whether the chain has been through a plain http hop after an
+// https one. The host can be unchanged by such a hop; what changes is that the
+// request line and every header after it travelled in clear, so the headers this
+// session set do not follow the chain again, not even on a later hop that is
+// back on TLS: a plaintext response can point at another TLS endpoint on the
+// same hostname. A chain that starts on plain http is untouched until it reaches
+// TLS and leaves it.
+func leftTLS(req *http.Request, via []*http.Request) bool {
+	sawTLS := false
+	for _, hop := range via {
+		if hop == nil || hop.URL == nil {
+			continue
+		}
+		if strings.EqualFold(hop.URL.Scheme, "https") {
+			sawTLS = true
+			continue
+		}
+		if sawTLS && strings.EqualFold(hop.URL.Scheme, "http") {
+			// the chain has already been through a plaintext hop
+			return true
+		}
+	}
+	// the hop being prepared leaves TLS now
+	return sawTLS && req.URL != nil && strings.EqualFold(req.URL.Scheme, "http")
 }
 
 // Get makes a GET request to a URL with extended parameters

@@ -250,3 +250,203 @@ func TestDiscardHTTPResponseClosesBodyOnReadErrorAndNilBody(t *testing.T) {
 		t.Fatal("response body was not closed after drain read error")
 	}
 }
+
+// getTLS makes the same request through a session that trusts the fixture's
+// certificate, so a TLS origin can be the start of the redirect chain.
+func getTLS(t *testing.T, sess *Session, ctx context.Context, getURL string) {
+	t.Helper()
+	sess.Client.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
+	resp, err := sess.Get(ctx, getURL, "", map[string]string{"X-Api-Key": "secret"})
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	sess.DiscardHTTPResponse(resp)
+}
+
+// downgradeChain serves a TLS origin that redirects to a plain server on the
+// same host, with plainHops servers in between, and records what the last one
+// received.
+func downgradeChain(t *testing.T, plainHops int) (string, func() (string, string)) {
+	t.Helper()
+
+	var key, agent string
+	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key = r.Header.Get("X-Api-Key")
+		agent = r.Header.Get("User-Agent")
+	}))
+	t.Cleanup(destination.Close)
+
+	next := destination.URL
+	for i := 0; i < plainHops; i++ {
+		target := next
+		middle := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, target, http.StatusFound)
+		}))
+		t.Cleanup(middle.Close)
+		next = middle.URL
+	}
+
+	origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, next, http.StatusFound)
+	}))
+	t.Cleanup(origin.Close)
+
+	return origin.URL, func() (string, string) { return key, agent }
+}
+
+// A hop that leaves TLS keeps the host and loses the protection, so the headers
+// this session set do not follow it, while a header that carries no secret does.
+func TestRedirectDropsKeyHeaderOnDowngrade(t *testing.T) {
+	url, seen := downgradeChain(t, 0)
+	sess, ctx := newTestSession(t)
+	getTLS(t, sess, ctx, url)
+
+	key, agent := seen()
+	if key != "" {
+		t.Fatalf("key header was sent in clear after the downgrade: %q", key)
+	}
+	if agent == "" {
+		t.Fatal("session headers should still be sent after a downgrade")
+	}
+}
+
+// The rule holds for the rest of the chain: a second hop that comes from a plain
+// connection does not make the header safe to send again.
+func TestRedirectDropsKeyHeaderForTheRestOfTheChain(t *testing.T) {
+	url, seen := downgradeChain(t, 1)
+	sess, ctx := newTestSession(t)
+	getTLS(t, sess, ctx, url)
+
+	if key, _ := seen(); key != "" {
+		t.Fatalf("key header came back on the second plain hop: %q", key)
+	}
+}
+
+// The control: a redirect that stays on TLS keeps the header, so the rule is
+// about the downgrade and not about redirects in general.
+func TestRedirectKeepsKeyHeaderOnTLS(t *testing.T) {
+	var key string
+	destination := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key = r.Header.Get("X-Api-Key")
+	}))
+	defer destination.Close()
+	origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, destination.URL, http.StatusFound)
+	}))
+	defer origin.Close()
+
+	sess, ctx := newTestSession(t)
+	getTLS(t, sess, ctx, origin.URL)
+
+	if key != "secret" {
+		t.Fatalf("key header on a TLS hop = %q, want it kept", key)
+	}
+}
+
+// The rule holds for the rest of the chain: once a redirect has been through
+// plain http, a later hop that is back on TLS does not make the header safe to
+// attach again, because the plaintext response chose where the chain went.
+func TestRedirectDropsKeyHeaderAfterTheChainReturnsToTLS(t *testing.T) {
+	var key string
+	destination := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key = r.Header.Get("X-Api-Key")
+	}))
+	defer destination.Close()
+
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, destination.URL, http.StatusFound)
+	}))
+	defer plain.Close()
+
+	origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, plain.URL, http.StatusFound)
+	}))
+	defer origin.Close()
+
+	sess, ctx := newTestSession(t)
+	getTLS(t, sess, ctx, origin.URL)
+
+	if key != "" {
+		t.Fatalf("key header came back on the TLS hop after a plaintext one: %q", key)
+	}
+}
+
+// A Location can carry credentials as userinfo, and net/http turns them into an
+// Authorization header of its own before the transport runs, so a hop that
+// leaves the host or the scheme must clear them too. The TLS-to-TLS cross-host
+// case is there so a rule that only fires on a downgrade cannot pass.
+func TestRedirectDropsLocationUserinfo(t *testing.T) {
+	cases := []struct {
+		name           string
+		tlsDestination bool
+		location       func(destinationURL string) string
+	}{
+		{
+			name:     "downgrade",
+			location: func(u string) string { return u },
+		},
+		{
+			name:     "other host over plain http",
+			location: func(u string) string { return otherHostURL(u, "http") },
+		},
+		{
+			name:           "other host over tls",
+			tlsDestination: true,
+			location:       func(u string) string { return otherHostURL(u, "https") },
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var got string
+			var hit bool
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				hit = true
+				got = r.Header.Get("Authorization")
+			})
+
+			var destinationURL string
+			if tc.tlsDestination {
+				destination := httptest.NewTLSServer(handler)
+				defer destination.Close()
+				destinationURL = destination.URL
+			} else {
+				destination := httptest.NewServer(handler)
+				defer destination.Close()
+				destinationURL = destination.URL
+			}
+
+			u, err := url.Parse(tc.location(destinationURL))
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			u.User = url.UserPassword("locuser", "locpass")
+
+			origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, u.String(), http.StatusFound)
+			}))
+			defer origin.Close()
+
+			sess, ctx := newTestSession(t)
+			getTLS(t, sess, ctx, origin.URL)
+
+			if !hit {
+				t.Fatal("the hop was never followed")
+			}
+			if got != "" {
+				t.Fatalf("Location userinfo became an Authorization header in clear: %q", got)
+			}
+		})
+	}
+}
+
+// otherHostURL is u on the same port under localhost, which is a different host
+// from the 127.0.0.1 an httptest server listens on.
+func otherHostURL(u, scheme string) string {
+	rest := strings.TrimPrefix(strings.TrimPrefix(u, "https://"), "http://")
+	host, port, err := net.SplitHostPort(rest)
+	if err != nil || host == "" {
+		return u
+	}
+	return scheme + "://" + net.JoinHostPort("localhost", port)
+}
