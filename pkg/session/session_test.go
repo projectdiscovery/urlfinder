@@ -373,31 +373,50 @@ func TestRedirectDropsKeyHeaderAfterTheChainReturnsToTLS(t *testing.T) {
 
 // A Location can carry credentials as userinfo, and net/http turns them into an
 // Authorization header of its own before the transport runs, so a hop that
-// leaves the host or the scheme must clear them too.
+// leaves the host or the scheme must clear them too. The TLS-to-TLS cross-host
+// case is there so a rule that only fires on a downgrade cannot pass.
 func TestRedirectDropsLocationUserinfo(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		url  func(destinationURL string) string
+	cases := []struct {
+		name           string
+		tlsDestination bool
+		location       func(destinationURL string) string
 	}{
-		{"downgrade", func(u string) string { return u }},
-		{"other host", func(u string) string {
-			_, port, err := net.SplitHostPort(strings.TrimPrefix(u, "http://"))
-			if err != nil {
-				return u
-			}
-			return "http://" + net.JoinHostPort("localhost", port)
-		}},
-	} {
+		{
+			name:     "downgrade",
+			location: func(u string) string { return u },
+		},
+		{
+			name:     "other host over plain http",
+			location: func(u string) string { return otherHostURL(u, "http") },
+		},
+		{
+			name:           "other host over tls",
+			tlsDestination: true,
+			location:       func(u string) string { return otherHostURL(u, "https") },
+		},
+	}
+
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var got string
 			var hit bool
-			destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				hit = true
 				got = r.Header.Get("Authorization")
-			}))
-			defer destination.Close()
+			})
 
-			u, err := url.Parse(tc.url(destination.URL))
+			var destinationURL string
+			if tc.tlsDestination {
+				destination := httptest.NewTLSServer(handler)
+				defer destination.Close()
+				destinationURL = destination.URL
+			} else {
+				destination := httptest.NewServer(handler)
+				defer destination.Close()
+				destinationURL = destination.URL
+			}
+
+			u, err := url.Parse(tc.location(destinationURL))
 			if err != nil {
 				t.Fatalf("parse: %v", err)
 			}
@@ -419,4 +438,15 @@ func TestRedirectDropsLocationUserinfo(t *testing.T) {
 			}
 		})
 	}
+}
+
+// otherHostURL is u on the same port under localhost, which is a different host
+// from the 127.0.0.1 an httptest server listens on.
+func otherHostURL(u, scheme string) string {
+	rest := strings.TrimPrefix(strings.TrimPrefix(u, "https://"), "http://")
+	host, port, err := net.SplitHostPort(rest)
+	if err != nil || host == "" {
+		return u
+	}
+	return scheme + "://" + net.JoinHostPort("localhost", port)
 }
