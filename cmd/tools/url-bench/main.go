@@ -40,6 +40,20 @@ var urlfinderSources = map[string]string{
 	"urlscan":     "urlscan",
 }
 
+func newTools(urlfinder, gau, waymore string) []tool {
+	return []tool{
+		{"urlfinder", urlfinder, func(domain, source, output string, timeout time.Duration) []string {
+			return []string{"-d", domain, "-s", urlfinderSources[source], "-o", output, "-ndef", "-duc", "-nc", "-max-time", strconv.Itoa(int(timeout.Minutes()))}
+		}},
+		{"gau", gau, func(domain, source, output string, _ time.Duration) []string {
+			return []string{"--subs", "--verbose", "--providers", source, "--o", output, domain}
+		}},
+		{"waymore", waymore, func(domain, source, output string, _ time.Duration) []string {
+			return []string{"-i", domain, "-mode", "U", "-f", "--providers", source, "-oU", output}
+		}},
+	}
+}
+
 type result struct {
 	urls map[string]struct{}
 	took time.Duration
@@ -62,25 +76,15 @@ func main() {
 	waymore := flag.String("waymore", "waymore", "path to waymore")
 	flag.Parse()
 
-	tools := []tool{
-		{"urlfinder", *urlfinder, func(domain, source, output string, timeout time.Duration) []string {
-			return []string{"-d", domain, "-s", urlfinderSources[source], "-o", output, "-ndef", "-duc", "-nc", "-max-time", strconv.Itoa(int(timeout.Minutes()))}
-		}},
-		{"gau", *gau, func(domain, source, output string, _ time.Duration) []string {
-			return []string{"--subs", "--verbose", "--providers", source, "--o", output, domain}
-		}},
-		{"waymore", *waymore, func(domain, source, output string, _ time.Duration) []string {
-			return []string{"-i", domain, "-mode", "U", "-f", "--providers", source, "-oU", output}
-		}},
-	}
+	tools := newTools(*urlfinder, *gau, *waymore)
 	sourceList, domainList := splitList(*sources), splitList(*domains)
 	for _, source := range sourceList {
 		if urlfinderSources[source] == "" {
 			log.Fatalf("unknown source %q", source)
 		}
 	}
-	if len(sourceList) == 0 || len(domainList) == 0 || *runs < 1 || *timeout < time.Minute {
-		log.Fatal("needs a source, a domain, -runs of at least 1 and a -timeout of at least 1m")
+	if len(sourceList) == 0 || len(domainList) == 0 || *runs < 1 || !validTimeout(*timeout) {
+		log.Fatal("needs a source, a domain, -runs of at least 1 and a -timeout of 1m or more whole minutes")
 	}
 	for _, t := range tools {
 		if _, err := exec.LookPath(t.path); err != nil {
@@ -148,6 +152,12 @@ func order(tools []tool, run, domain int) []tool {
 	return ordered
 }
 
+// validTimeout reports whether every tool can get the same time: urlfinder
+// takes it in whole minutes.
+func validTimeout(timeout time.Duration) bool {
+	return timeout >= time.Minute && timeout%time.Minute == 0
+}
+
 // splitList splits a comma separated flag into lower case values without repeats
 func splitList(value string) []string {
 	var list []string
@@ -161,7 +171,7 @@ func splitList(value string) []string {
 
 // warningPattern matches the levels of urlfinder and gau, and the tags of waymore,
 // which can be a status code
-var warningPattern = regexp.MustCompile(`(?i)\[ *(wrn|err|ftl|\d{3}) *\]|level=(warning|error|fatal)`)
+var warningPattern = regexp.MustCompile(`(?i)\[ *(wrn|warn|err|ftl|\d{3}) *\]|level=(warning|error|fatal)`)
 
 // run writes the URLs to name.txt and the log of the tool to name.log
 func (t tool) run(domain, source, name string, timeout time.Duration) result {
@@ -246,7 +256,11 @@ func normalize(line, domain string) (string, bool) {
 		host, path = rest[:i], rest[i:]
 	}
 	host = strings.ToLower(host[strings.LastIndex(host, "@")+1:])
-	host = strings.TrimSuffix(strings.TrimSuffix(host, ":80"), ":443")
+	if scheme == "http" {
+		host = strings.TrimSuffix(host, ":80")
+	} else {
+		host = strings.TrimSuffix(host, ":443")
+	}
 	name, _, _ := strings.Cut(host, ":")
 	if name != domain && !strings.HasSuffix(name, "."+domain) {
 		return "", false

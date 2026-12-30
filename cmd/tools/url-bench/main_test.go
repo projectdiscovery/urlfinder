@@ -38,12 +38,41 @@ func TestRun(t *testing.T) {
 	require.Contains(t, fake.run("example.com", "wayback", filepath.Join(t.TempDir(), "run"), time.Minute).note, "no-such-tool")
 }
 
+func TestToolArgs(t *testing.T) {
+	want := map[string]string{
+		"urlfinder": "-d example.com -s waybackarchive -o out.txt -ndef -duc -nc -max-time 10",
+		"gau":       "--subs --verbose --providers wayback --o out.txt example.com",
+		"waymore":   "-i example.com -mode U -f --providers wayback -oU out.txt",
+	}
+	tools := newTools("a", "b", "c")
+	require.Len(t, tools, len(want))
+	for i, tool := range tools {
+		require.Equal(t, string("abc"[i]), tool.path)
+		require.Equal(t, want[tool.name], strings.Join(tool.args("example.com", "wayback", "out.txt", 10*time.Minute), " "))
+	}
+}
+
+func TestValidTimeout(t *testing.T) {
+	for timeout, want := range map[time.Duration]bool{
+		time.Minute:      true,
+		10 * time.Minute: true,
+		90 * time.Second: false,
+		30 * time.Second: false,
+		0:                false,
+		-time.Minute:     false,
+	} {
+		require.Equal(t, want, validTimeout(timeout), timeout)
+	}
+}
+
 func TestNormalize(t *testing.T) {
 	for line, want := range map[string]string{
 		"http://example.com":                      "example.com",
 		"https://www.Example.com:443/A/?b=1#c":    "example.com/A?b=1",
 		"HTTP://api.example.com:80/v1//":          "api.example.com/v1",
 		"http://example.com:8080/a":               "example.com:8080/a",
+		"https://example.com:80/a":                "example.com:80/a",
+		"http://example.com:443/a":                "example.com:443/a",
 		"http://user:pw@example.com/a@b":          "example.com/a@b",
 		"https://example.com?next=http://x.test/": "example.com?next=http://x.test/",
 		"https://example.com/100%":                "example.com/100%",
@@ -68,6 +97,7 @@ func TestLastWarning(t *testing.T) {
 		"[INF] Found 0 urls":      "",
 		"[WRN] first\n[ERR] last": "[ERR] last",
 		"Wayback - [ 503 ] The Wayback Machine is unavailable\nbye": "Wayback - [ 503 ] The Wayback Machine is unavailable",
+		"[ WARN ] Some pages were not read\nbye":                    "[ WARN ] Some pages were not read",
 		`level=warning msg="error reading config: not found"`:       "",
 		`level=warning msg="a|b"`:                                   `level=warning msg="a/b"`,
 		"[WRN] " + strings.Repeat("x", 200):                         "[WRN] " + strings.Repeat("x", 154) + "...",
