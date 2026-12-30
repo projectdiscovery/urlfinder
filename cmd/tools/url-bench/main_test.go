@@ -101,6 +101,10 @@ func TestLastWarning(t *testing.T) {
 		`level=warning msg="error reading config: not found"`:       "",
 		`level=warning msg="a|b"`:                                   `level=warning msg="a/b"`,
 		"[WRN] " + strings.Repeat("x", 200):                         "[WRN] " + strings.Repeat("x", 154) + "...",
+
+		// waymore has no tag on these; the report has its own note for the timeout
+		"YOUR MEMORY USAGE REACHED 96% SO THE PROGRAM WAS STOPPED. DATA IS LIKELY TO BE INCOMPLETE.\n\n": "YOUR MEMORY USAGE REACHED 96% SO THE PROGRAM WAS STOPPED. DATA IS LIKELY TO BE INCOMPLETE.",
+		"[ WARN ] cause\nTHE PROGRAM WAS STOPPED. DATA IS LIKELY TO BE INCOMPLETE.\n\n":                  "[ WARN ] cause",
 	} {
 		require.Equal(t, want, lastWarning(output), output)
 	}

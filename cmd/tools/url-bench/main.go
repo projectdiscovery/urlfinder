@@ -170,8 +170,9 @@ func splitList(value string) []string {
 }
 
 // warningPattern matches the levels of urlfinder and gau, and the tags of waymore,
-// which can be a status code
-var warningPattern = regexp.MustCompile(`(?i)\[ *(wrn|warn|err|ftl|\d{3}) *\]|level=(warning|error|fatal)`)
+// which can be a status code. waymore puts no tag on the line saying that it stopped
+// early because the memory of the machine ran low.
+var warningPattern = regexp.MustCompile(`(?i)\[ *(wrn|warn|err|ftl|\d{3}) *\]|level=(warning|error|fatal)|memory usage reached`)
 
 // run writes the URLs to name.txt and the log of the tool to name.log
 func (t tool) run(domain, source, name string, timeout time.Duration) result {
