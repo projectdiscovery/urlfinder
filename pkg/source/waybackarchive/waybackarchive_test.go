@@ -87,6 +87,120 @@ func TestRunReportsPageThatKeepsFailing(t *testing.T) {
 	}
 }
 
+func TestRunWaitsAfterRefusal(t *testing.T) {
+	const refusalDelay = 100 * time.Millisecond
+	for name, statuses := range map[string][]int{
+		"refused once":       {200, 429, 200},
+		"refused repeatedly": {200, 429, 429, 429, 429, 200},
+		"on the last retry":  {200, 503, 503, 429, 200},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var requests int
+			var refusedAt time.Time
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if since := time.Since(refusedAt); since < refusalDelay {
+					t.Errorf("request %s after a refusal", since)
+				}
+				status := statuses[requests]
+				requests++
+				if status == http.StatusTooManyRequests {
+					refusedAt = time.Now()
+				}
+				if status != http.StatusOK {
+					w.WriteHeader(status)
+					return
+				}
+				if r.URL.Query().Get("resumeKey") == "" {
+					_, _ = fmt.Fprint(w, cdxPage("key-1", "https://example.com/a"))
+					return
+				}
+				_, _ = fmt.Fprint(w, cdxPage("", "https://example.com/b"))
+			}))
+			defer server.Close()
+
+			src := &Source{baseURL: server.URL, retryDelay: time.Millisecond, refusalDelay: refusalDelay}
+			urls, errs := runSource(t, t.Context(), src, server, "example.com", func(*session.Session) {})
+			assertURLs(t, urls, "https://example.com/a", "https://example.com/b")
+			if errs != 0 || requests != len(statuses) {
+				t.Errorf("errors, requests = %d, %d, want 0, %d", errs, requests, len(statuses))
+			}
+			if src.refusals != 0 {
+				t.Errorf("refusals = %d after the server answered, want 0", src.refusals)
+			}
+		})
+	}
+}
+
+func TestRunSkipsServerThatKeepsRefusing(t *testing.T) {
+	server, requests := newRefusingServer(t)
+	src := &Source{baseURL: server.URL, refusalDelay: time.Hour, refusals: maxRefusals - 1}
+	runInput := func(wantRequests int32) {
+		t.Helper()
+		// a path is searched on two hosts
+		urls, errs := runSource(t, t.Context(), src, server, "example.com", func(sess *session.Session) { sess.PathPrefix = "/api" })
+		assertURLs(t, urls)
+		if got := requests.Load(); errs != 2 || got != wantRequests {
+			t.Errorf("errors, requests = %d, %d, want 2, %d", errs, got, wantRequests)
+		}
+	}
+	runInput(1)
+	if pause, _ := src.pauseLeft(); pause < 9*time.Hour || pause > 10*time.Hour {
+		t.Errorf("skipped for %s, want 10h", pause)
+	}
+	src.answered() // a late answer to a request from before
+	runInput(1)
+	src.pausedUntil = time.Now()
+	runInput(2)
+}
+
+func TestRunKeepsPauseOfCancelledInput(t *testing.T) {
+	server, requests := newRefusingServer(t)
+	src := &Source{baseURL: server.URL, refusalDelay: time.Hour}
+	runInput := func(ctx context.Context) {
+		t.Helper()
+		urls, errs := runSource(t, ctx, src, server, "example.com", func(*session.Session) {})
+		assertURLs(t, urls)
+		if errs != 1 {
+			t.Errorf("errors = %d, want 1", errs)
+		}
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		for pause := time.Duration(0); pause <= 0 && cancelled.Err() == nil; pause, _ = src.pauseLeft() {
+			time.Sleep(time.Millisecond)
+		}
+		cancel()
+	}()
+	runInput(cancelled)
+	short, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	runInput(short)
+	if got := requests.Load(); got != 1 {
+		t.Errorf("requests = %d, want 1", got)
+	}
+}
+
+func TestRefusalsAtTheSameTimeCountOnce(t *testing.T) {
+	src := &Source{refusalDelay: time.Hour}
+	for range maxRefusals {
+		src.refused() // the pause starts with the first
+	}
+	if _, skipped := src.pauseLeft(); skipped {
+		t.Error("the server is skipped after one round of refusals")
+	}
+}
+
+func newRefusingServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	t.Cleanup(server.Close)
+	return server, &requests
+}
+
 func TestRunSendsDateRange(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
@@ -142,7 +256,11 @@ func runWithContext(t *testing.T, parent context.Context, server *httptest.Serve
 
 func runWithSession(t *testing.T, parent context.Context, server *httptest.Server, root string, configure func(*session.Session)) (urls []string, errs int) {
 	t.Helper()
-	src := &Source{baseURL: server.URL, retryDelay: time.Millisecond}
+	return runSource(t, parent, &Source{baseURL: server.URL, retryDelay: time.Millisecond}, server, root, configure)
+}
+
+func runSource(t *testing.T, parent context.Context, src *Source, server *httptest.Server, root string, configure func(*session.Session)) (urls []string, errs int) {
+	t.Helper()
 	ctx := context.WithValue(parent, session.CtxSourceArg, src.Name())
 	limiter, err := ratelimit.NewMultiLimiter(context.WithValue(context.Background(), session.CtxSourceArg, src.Name()), &ratelimit.Options{
 		Key:         src.Name(),
