@@ -18,8 +18,6 @@ import (
 	urlutil "github.com/projectdiscovery/utils/url"
 )
 
-// defaultSearchURL answers without a key too, but then it searches the last 30
-// days only, returns at most 100 results per page and has lower rate limits.
 const (
 	defaultSearchURL = "https://urlscan.io/api/v1/search/"
 	pageSize         = 10000
@@ -75,8 +73,7 @@ type Source struct {
 
 	apiKeys []string
 	// limits holds the rateLimit of each key, so that a list of domains does not
-	// go on asking once the limit per hour or per day is reached. Without a key
-	// the limit belongs to the IP address, which is taken to stay the same.
+	// go on asking once the limit per hour or per day is reached.
 	limits    sync.Map
 	timeTaken time.Duration
 	errors    int
@@ -155,14 +152,14 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 			s.errors++
 		}
 
-		var apiKey string
-		if len(s.apiKeys) > 0 {
-			apiKey = utils.PickRandom(s.apiKeys, s.Name())
+		// urlscan asks integrations to send a key with every request, although
+		// search still answers without one:
+		// https://urlscan.io/blog/2026/03/18/api-auth-required/
+		apiKey := utils.PickRandom(s.apiKeys, s.Name())
+		if apiKey == "" {
+			return
 		}
-		headers := map[string]string{"User-Agent": userAgent}
-		if apiKey != "" {
-			headers["API-Key"] = apiKey
-		}
+		headers := map[string]string{"API-Key": apiKey, "User-Agent": userAgent}
 
 		if limit, ok := s.limits.Load(apiKey); ok && time.Until(limit.(rateLimit).reset) > maxRateLimitWait {
 			fail(limit.(rateLimit))
@@ -273,7 +270,7 @@ func (s *Source) IsDefault() bool {
 }
 
 func (s *Source) KeyRequirement() source.KeyRequirement {
-	return source.OptionalKey
+	return source.RequiredKey
 }
 
 func (s *Source) NeedsKey() bool {
