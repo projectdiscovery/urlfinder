@@ -255,6 +255,10 @@ func (s *Source) numPages(ctx context.Context, u *url.URL, q url.Values, sess *s
 
 func (s *Source) getPage(ctx context.Context, currentSearchURL string, sess *session.Session, results chan source.Result) {
 	resp, err := s.getWithRetry(ctx, currentSearchURL, sess)
+	if resp != nil && resp.StatusCode == http.StatusNotFound {
+		// the page count ignores the filters: nothing on this page matches them
+		return
+	}
 	if err != nil {
 		results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
 		s.errors++
@@ -287,7 +291,8 @@ func (s *Source) getPage(ctx context.Context, currentSearchURL string, sess *ses
 }
 
 // getWithRetry retries a request that fails before any of its body is read, so a
-// retried page never duplicates output.
+// retried page never duplicates output. A 404 is not retried; its response is
+// returned with the error.
 func (s *Source) getWithRetry(ctx context.Context, requestURL string, sess *session.Session) (*http.Response, error) {
 	retryDelay := defaultRetryDelay
 	if s.retryDelay > 0 {
@@ -301,6 +306,9 @@ func (s *Source) getWithRetry(ctx context.Context, requestURL string, sess *sess
 			return resp, nil
 		}
 		sess.DiscardHTTPResponse(resp)
+		if resp != nil && resp.StatusCode == http.StatusNotFound {
+			return resp, err
+		}
 		if attempt == maxAttempts {
 			break
 		}
