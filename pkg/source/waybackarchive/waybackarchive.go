@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strconv"
+	"sync"
 	"time"
 
+	"github.com/projectdiscovery/gologger"
 	"github.com/projectdiscovery/urlfinder/pkg/session"
 	"github.com/projectdiscovery/urlfinder/pkg/source"
 )
@@ -21,14 +24,28 @@ const (
 	pageSize          = 50000
 	maxAttempts       = 3
 	defaultRetryDelay = 5 * time.Second
+
+	// A client that goes on sending requests after a 429 can get its address blocked,
+	// so send nothing for a minute after each. When the server keeps refusing, it is
+	// skipped, for ten times as long, instead of holding up every input.
+	defaultRefusalDelay = time.Minute
+	maxRefusals         = 5
 )
 
+var errTooManyRequests = errors.New("wayback got too many requests (status code 429)")
+
 type Source struct {
-	baseURL    string
-	retryDelay time.Duration
-	timeTaken  time.Duration
-	errors     int
-	results    int
+	baseURL      string
+	retryDelay   time.Duration
+	refusalDelay time.Duration
+	timeTaken    time.Duration
+	errors       int
+	results      int
+
+	// shared by all inputs
+	mu          sync.Mutex
+	refusals    int // in a row
+	pausedUntil time.Time
 }
 
 func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session) <-chan source.Result {
@@ -126,8 +143,11 @@ func (s *Source) fetchPageWithRetry(ctx context.Context, sess *session.Session, 
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		var lines []string
 		var nextKey string
-		if lines, nextKey, err = fetchPage(ctx, sess, pageURL); err == nil {
+		if lines, nextKey, err = s.fetchPageWhenAllowed(ctx, sess, pageURL); err == nil {
 			return lines, nextKey, nil
+		}
+		if errors.Is(err, errTooManyRequests) {
+			return nil, "", err
 		}
 		if attempt == maxAttempts {
 			break
@@ -141,12 +161,82 @@ func (s *Source) fetchPageWithRetry(ctx context.Context, sess *session.Session, 
 	return nil, "", fmt.Errorf("wayback page failed after %d attempts: %w", maxAttempts, err)
 }
 
+// fetchPageWhenAllowed sends no request while the server refuses them. It returns
+// errTooManyRequests when the server is skipped.
+func (s *Source) fetchPageWhenAllowed(ctx context.Context, sess *session.Session, pageURL string) ([]string, string, error) {
+	for {
+		pause, skipped := s.pauseLeft()
+		if skipped {
+			return nil, "", fmt.Errorf("%w, skipping it for %s", errTooManyRequests, pause.Round(time.Second))
+		}
+		select {
+		case <-ctx.Done():
+			return nil, "", ctx.Err()
+		case <-time.After(pause):
+		}
+
+		lines, nextKey, err := fetchPage(ctx, sess, pageURL)
+		if err == nil {
+			s.answered()
+		}
+		if !errors.Is(err, errTooManyRequests) {
+			return lines, nextKey, err
+		}
+		s.refused()
+	}
+}
+
+func (s *Source) pauseLeft() (pause time.Duration, skipped bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pause = time.Until(s.pausedUntil)
+	return pause, pause > 0 && s.refusals >= maxRefusals
+}
+
+func (s *Source) answered() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !time.Now().Before(s.pausedUntil) { // else sent before the pause
+		s.refusals = 0
+	}
+}
+
+func (s *Source) refused() {
+	if delay := s.addRefusal(); delay > 0 {
+		gologger.Warning().Msgf("%s, waiting for %s\n", errTooManyRequests, delay)
+	}
+}
+
+// addRefusal starts a pause. It returns how long to wait, or 0 when the server is
+// skipped or the pause is already running.
+func (s *Source) addRefusal() time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if time.Now().Before(s.pausedUntil) {
+		return 0 // sent before the pause, by another enumeration
+	}
+	delay := defaultRefusalDelay
+	if s.refusalDelay > 0 {
+		delay = s.refusalDelay
+	}
+	s.refusals++
+	if s.refusals >= maxRefusals {
+		s.pausedUntil = time.Now().Add(10 * delay)
+		return 0
+	}
+	s.pausedUntil = time.Now().Add(delay)
+	return delay
+}
+
 // fetchPage returns the URLs of one CDX page and the resume key for the next one,
 // which the server sends after an empty row and omits on the last page.
 func fetchPage(ctx context.Context, sess *session.Session, pageURL string) ([]string, string, error) {
 	resp, err := sess.SimpleGet(ctx, pageURL)
 	if err != nil {
 		sess.DiscardHTTPResponse(resp)
+		if resp != nil && resp.StatusCode == http.StatusTooManyRequests {
+			return nil, "", errTooManyRequests
+		}
 		return nil, "", err
 	}
 	defer func() {
