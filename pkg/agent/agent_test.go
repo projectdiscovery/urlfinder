@@ -400,3 +400,68 @@ func TestEnumerateKeepsOnlyURLsUnderPathPrefix(t *testing.T) {
 		t.Fatalf("urls = %v, want %v", got, want)
 	}
 }
+
+func TestSharedRateLimiterEndsWaitAtMaxEnumTime(t *testing.T) {
+	var requests int
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests++ }))
+	defer server.Close()
+	a := &Agent{sources: []source.Source{&sharedLimitSource{fakeSource{name: "limited"}, server.URL}}}
+	limiter := a.NewRateLimiter(0, testRateLimitWithDuration("limited", 1, time.Hour))
+
+	for _, wantCutOff := range []bool{false, true} { // the first enumeration takes the only request
+		maxEnumTime := time.Duration(0)
+		if wantCutOff {
+			maxEnumTime = 50 * time.Millisecond
+		}
+		var cutOff bool
+		for result := range a.EnumerateUrlsWithCtx(t.Context(), "example.com", "", 0, 5, maxEnumTime, WithRateLimiter(limiter)) {
+			cutOff = cutOff || errors.Is(result.Error, ErrMaxEnumTime)
+		}
+		if cutOff != wantCutOff {
+			t.Errorf("cut off = %v, want %v", cutOff, wantCutOff)
+		}
+	}
+	if requests != 1 {
+		t.Errorf("sent %d requests, want 1", requests)
+	}
+}
+
+func TestNewRateLimiter(t *testing.T) {
+	a := &Agent{sources: []source.Source{&fakeSource{name: "global"}, &fakeSource{name: "own"}}}
+	own := testRateLimitWithDuration("own", 5, time.Minute)
+	for _, tc := range []struct {
+		name   string
+		global int
+		custom *CustomRateLimit
+		want   map[string]uint
+	}{
+		{"no limits", 0, nil, map[string]uint{}},
+		{"negative limit", -1, nil, map[string]uint{}},
+		{"only a source limit", 0, own, map[string]uint{"own": 5}},
+		{"source limit overrides the global one", 2, own, map[string]uint{"global": 2, "own": 5}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := make(map[string]uint)
+			for name, limiter := range a.NewRateLimiter(tc.global, tc.custom).limiters {
+				got[name] = limiter.GetLimit()
+			}
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
+// sharedLimitSource sends one request for each enumeration
+type sharedLimitSource struct {
+	fakeSource
+	url string
+}
+
+func (s *sharedLimitSource) Run(ctx context.Context, _ string, sess *session.Session) <-chan source.Result {
+	results := make(chan source.Result)
+	go func() {
+		defer close(results)
+		resp, _ := sess.SimpleGet(ctx, s.url)
+		sess.DiscardHTTPResponse(resp)
+	}()
+	return results
+}

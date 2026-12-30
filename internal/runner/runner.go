@@ -29,6 +29,7 @@ type Runner struct {
 	options      *Options
 	agent        *agent.Agent
 	rateLimit    *agent.CustomRateLimit
+	rateLimiter  *agent.RateLimiter
 	scopeManager *scope.Manager
 }
 
@@ -75,6 +76,8 @@ func NewRunner(options *Options) (*Runner, error) {
 			}
 		}
 	}
+	// one for all inputs, so that a list stays within the limits
+	runner.rateLimiter = runner.agent.NewRateLimiter(options.RateLimit, runner.rateLimit)
 
 	return runner, nil
 }
