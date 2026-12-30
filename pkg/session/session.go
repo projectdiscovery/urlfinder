@@ -27,6 +27,9 @@ type Session struct {
 	// Client is the current http client
 	Client           *http.Client
 	MultiRateLimiter *ratelimit.MultiLimiter
+	// RequestLimiter, when set, limits the requests instead of MultiRateLimiter.
+	// Other sessions can share it, so Close leaves it alone.
+	RequestLimiter RequestLimiter
 	// DateRange is honored only by sources that implement source.DateRangeSource
 	DateRange DateRange
 	// PathPrefix, when set, limits results to the queried host under this path.
@@ -34,6 +37,11 @@ type Session struct {
 	PathPrefix string
 	// StatusCodes is honored only by sources that implement source.StatusCodeSource
 	StatusCodes StatusCodes
+}
+
+// RequestLimiter waits until a source may send its next request
+type RequestLimiter interface {
+	Wait(ctx context.Context, sourceName string) error
 }
 
 // BasicAuth request's Authorization header
@@ -189,12 +197,18 @@ func (s *Session) HTTPRequest(ctx context.Context, method, requestURL, cookies s
 	}
 
 	sourceName := ctx.Value(CtxSourceArg).(string)
-	mrlErr := s.MultiRateLimiter.Take(sourceName)
-	if mrlErr != nil {
-		return nil, mrlErr
+	if err := s.waitForRateLimit(ctx, sourceName); err != nil {
+		return nil, err
 	}
 
 	return httpRequestWrapper(s.Client, req)
+}
+
+func (s *Session) waitForRateLimit(ctx context.Context, sourceName string) error {
+	if s.RequestLimiter != nil {
+		return s.RequestLimiter.Wait(ctx, sourceName)
+	}
+	return s.MultiRateLimiter.Take(sourceName)
 }
 
 // DiscardHTTPResponse discards the response content by demand

@@ -39,7 +39,7 @@ func (r *Runner) EnumerateSingleQueryWithCtx(ctx context.Context, query string, 
 
 	// Run the url enumeration
 	now := time.Now()
-	results := r.agent.EnumerateUrlsWithCtx(ctx, query, r.options.Proxy, r.options.RateLimit, r.options.Timeout, time.Duration(r.options.MaxEnumerationTime)*time.Minute, agent.WithCustomRateLimit(r.rateLimit), agent.WithDateRange(r.options.dateRange()), agent.WithPathPrefix(pathPrefix), agent.WithStatusCodes(r.options.statusCodes()))
+	results := r.agent.EnumerateUrlsWithCtx(ctx, query, r.options.Proxy, r.options.RateLimit, r.options.Timeout, time.Duration(r.options.MaxEnumerationTime)*time.Minute, agent.WithRateLimiter(r.rateLimiter), agent.WithDateRange(r.options.dateRange()), agent.WithPathPrefix(pathPrefix), agent.WithStatusCodes(r.options.statusCodes()))
 
 	wg := &sync.WaitGroup{}
 	wg.Add(1)

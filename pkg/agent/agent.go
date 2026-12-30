@@ -130,6 +130,7 @@ type CustomRateLimit struct {
 
 type EnumerationOptions struct {
 	customRateLimiter *CustomRateLimit
+	rateLimiter       *RateLimiter
 	dateRange         session.DateRange
 	pathPrefix        string
 	statusCodes       session.StatusCodes
@@ -140,6 +141,14 @@ type EnumerateOption func(opts *EnumerationOptions)
 func WithCustomRateLimit(crl *CustomRateLimit) EnumerateOption {
 	return func(opts *EnumerationOptions) {
 		opts.customRateLimiter = crl
+	}
+}
+
+// WithRateLimiter shares the rate limits of limiter with the other enumerations that
+// use it. It replaces the limits given to this enumeration, also by WithCustomRateLimit.
+func WithRateLimiter(limiter *RateLimiter) EnumerateOption {
+	return func(opts *EnumerationOptions) {
+		opts.rateLimiter = limiter
 	}
 }
 
@@ -219,6 +228,9 @@ func (a *Agent) EnumerateUrlsWithCtx(ctx context.Context, query string, proxy st
 			return
 		}
 		defer sess.Close()
+		if enumerateOptions.rateLimiter != nil {
+			sess.RequestLimiter = enumerateOptions.rateLimiter
+		}
 		sess.DateRange = enumerateOptions.dateRange
 		sess.PathPrefix = enumerateOptions.pathPrefix
 		sess.StatusCodes = enumerateOptions.statusCodes
