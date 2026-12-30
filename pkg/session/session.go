@@ -198,6 +198,9 @@ func (s *Session) HTTPRequest(ctx context.Context, method, requestURL, cookies s
 
 	sourceName := ctx.Value(CtxSourceArg).(string)
 	if err := s.waitForRateLimit(ctx, sourceName); err != nil {
+		if req.Body != nil {
+			_ = req.Body.Close() // the client does it for a request that is sent
+		}
 		return nil, err
 	}
 

@@ -450,3 +450,31 @@ func otherHostURL(u, scheme string) string {
 	}
 	return scheme + "://" + net.JoinHostPort("localhost", port)
 }
+
+type cancelledLimiter struct{}
+
+func (cancelledLimiter) Wait(context.Context, string) error { return context.Canceled }
+
+type closeRecorder struct {
+	io.Reader
+	closed bool
+}
+
+func (c *closeRecorder) Close() error {
+	c.closed = true
+	return nil
+}
+
+func TestHTTPRequestClosesBodyWhenLimiterFails(t *testing.T) {
+	ctx := context.WithValue(t.Context(), CtxSourceArg, "test")
+	sess := &Session{Client: http.DefaultClient, RequestLimiter: cancelledLimiter{}}
+	body := &closeRecorder{Reader: strings.NewReader("data")}
+	resp, err := sess.SimplePost(ctx, "http://127.0.0.1", "text/plain", body)
+	sess.DiscardHTTPResponse(resp)
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("error = %v, want %v", err, context.Canceled)
+	}
+	if !body.closed {
+		t.Error("the request body is still open")
+	}
+}
