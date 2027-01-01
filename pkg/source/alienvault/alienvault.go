@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	neturl "net/url"
 	"time"
 
 	"github.com/projectdiscovery/urlfinder/pkg/session"
@@ -11,6 +12,8 @@ import (
 	"github.com/projectdiscovery/urlfinder/pkg/utils"
 	urlutil "github.com/projectdiscovery/utils/url"
 )
+
+const defaultBaseURL = "https://otx.alienvault.com"
 
 // OTX defaults to 10 URLs per page; 500 is its maximum
 const pageSize = 500
@@ -25,6 +28,7 @@ type url struct {
 }
 
 type Source struct {
+	baseURL   string
 	apiKeys   []string
 	timeTaken time.Duration
 	errors    int
@@ -42,7 +46,7 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 			close(results)
 		}(time.Now())
 
-		if parsedRootUrl, err := urlutil.Parse(rootUrl); err == nil {
+		if parsedRootUrl, err := urlutil.Parse(rootUrl); err == nil && parsedRootUrl.Hostname() != "" {
 			rootUrl = parsedRootUrl.Hostname()
 		}
 
@@ -54,9 +58,13 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 
 		headers := map[string]string{"X-OTX-API-KEY": randomAPIKey}
 
+		baseURL := defaultBaseURL
+		if s.baseURL != "" {
+			baseURL = s.baseURL
+		}
 		page := 1
 		for {
-			apiURL := fmt.Sprintf("https://otx.alienvault.com/api/v1/indicators/domain/%s/url_list?limit=%d&page=%d", rootUrl, pageSize, page)
+			apiURL := fmt.Sprintf("%s/api/v1/indicators/domain/%s/url_list?limit=%d&page=%d", baseURL, neturl.PathEscape(rootUrl), pageSize, page)
 			resp, err := sess.Get(ctx, apiURL, "", headers)
 			if err != nil {
 				results <- source.Result{Source: s.Name(), Error: err, Type: source.Error}
@@ -83,7 +91,7 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 				}
 			}
 
-			if !response.HasNext {
+			if !response.HasNext || len(response.URLList) == 0 {
 				break
 			}
 			page++
