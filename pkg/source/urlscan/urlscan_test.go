@@ -3,11 +3,13 @@ package urlscan
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	neturl "net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -19,7 +21,11 @@ import (
 	"github.com/projectdiscovery/urlfinder/pkg/source"
 )
 
-const searchPath = "/api/v1/search/"
+const (
+	searchPath = "/api/v1/search/"
+	// searchQuery is the query for example.com
+	searchQuery = "page.domain:example.com OR task.domain:example.com"
+)
 
 func TestBuildSearchURL(t *testing.T) {
 	src := &Source{
@@ -46,9 +52,8 @@ func TestBuildSearchURL(t *testing.T) {
 	}
 
 	query := parsedURL.Query()
-	expectedQuery := "domain:" + rootURL
-	if query.Get("q") != expectedQuery {
-		t.Fatalf("expected q query parameter %q, got %q", expectedQuery, query.Get("q"))
+	if query.Get("q") != searchQuery {
+		t.Fatalf("expected q query parameter %q, got %q", searchQuery, query.Get("q"))
 	}
 
 	if query.Get("size") != "10000" {
@@ -70,8 +75,8 @@ func TestRunValidResponse(t *testing.T) {
 			return
 		}
 		query := r.URL.Query()
-		if query.Get("q") != "domain:example.com" {
-			t.Errorf("expected %q query(q), got %q", "domain:example.com", query.Get("q"))
+		if query.Get("q") != searchQuery {
+			t.Errorf("expected %q query(q), got %q", searchQuery, query.Get("q"))
 			return
 		}
 		if query.Get("size") != "10000" {
@@ -158,8 +163,8 @@ func TestRunValidResponse(t *testing.T) {
 	}
 
 	referenceQuery := referenceURL.Query()
-	if referenceQuery.Get("q") != "domain:example.com" {
-		t.Fatalf("expected reference q query parameter %q, got %q", "domain:example.com", referenceQuery.Get("q"))
+	if referenceQuery.Get("q") != searchQuery {
+		t.Fatalf("expected reference q query parameter %q, got %q", searchQuery, referenceQuery.Get("q"))
 	}
 
 	if referenceQuery.Get("size") != "10000" {
@@ -281,6 +286,11 @@ func TestRunRejectsInvalidPagination(t *testing.T) {
 			expectedError: "has_more without results",
 		},
 		{
+			name:          "total without results",
+			response:      `{"results":[],"total":57,"has_more":false}`,
+			expectedError: "counted 57 results but returned none",
+		},
+		{
 			name:          "missing sort",
 			response:      `{"results":[{"page":{"url":"https://blog.example.com/test"}}],"has_more":true}`,
 			expectedError: "expected at least 2 values",
@@ -364,6 +374,28 @@ func TestRunRejectsInvalidPagination(t *testing.T) {
 	}
 }
 
+func TestRunStopsOnRepeatedPage(t *testing.T) {
+	// with a total of 2 the repeated page looks like the last one
+	for _, total := range []int{2, 10} {
+		t.Run(fmt.Sprintf("total %d", total), func(t *testing.T) {
+			row := fmt.Sprintf(`{"results":[{"page":{"url":"https://example.com/"},"sort":[1,"id"]}],"total":%d,"has_more":false}`, total)
+			var requests int
+			client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				requests++
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(row))}, nil
+			})}
+			src := newTestSource()
+			var last source.Result
+			for result := range src.Run(context.WithValue(t.Context(), session.CtxSourceArg, src.Name()), "example.com", newTestSession(t, client)) {
+				last = result
+			}
+			if last.Type != source.Error || requests != 2 {
+				t.Fatalf("last result = %#v after %d requests, want an error after 2", last, requests)
+			}
+		})
+	}
+}
+
 func TestRunBuildSearchURLErrorIsTyped(t *testing.T) {
 	src := &Source{searchURL: "%"}
 	src.AddApiKeys([]string{"test-key"})
@@ -439,6 +471,238 @@ func TestRunResponseErrorsAreTyped(t *testing.T) {
 			}
 		})
 	}
+}
+
+// fakeSearch answers like urlscan: a page has at most pageLimit results whatever
+// size asks for, and has_more only tells whether there are more than 10,000.
+type fakeSearch struct {
+	results   []string
+	pageLimit int
+	total     int
+	hasMore   bool
+	// limited answers the request with this number with 429 and the headers
+	limited map[int]http.Header
+
+	requests int
+	headers  []http.Header
+}
+
+func (f *fakeSearch) RoundTrip(req *http.Request) (*http.Response, error) {
+	f.requests++
+	f.headers = append(f.headers, req.Header.Clone())
+	if header, ok := f.limited[f.requests]; ok {
+		return &http.Response{StatusCode: http.StatusTooManyRequests, Header: header, Body: io.NopCloser(strings.NewReader("{}")), Request: req}, nil
+	}
+
+	start := 0
+	if after := req.URL.Query().Get("search_after"); after != "" {
+		if _, err := fmt.Sscanf(after, "%d,", &start); err != nil {
+			return nil, err
+		}
+	}
+	end := min(start+f.pageLimit, len(f.results))
+	rows := make([]string, 0, f.pageLimit)
+	for n, result := range f.results[start:end] {
+		rows = append(rows, fmt.Sprintf(`{%s,"sort":[%d,"id"]}`, result, start+n+1))
+	}
+	body := fmt.Sprintf(`{"results":[%s],"total":%d,"has_more":%t}`, strings.Join(rows, ","), f.total, f.hasMore)
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+}
+
+func (f *fakeSearch) run(t *testing.T, src *Source) (urls []string, errs []error) {
+	t.Helper()
+	ctx := context.WithValue(t.Context(), session.CtxSourceArg, src.Name())
+	for result := range src.Run(ctx, "example.com", newTestSession(t, &http.Client{Transport: f})) {
+		if result.Type == source.Error {
+			errs = append(errs, result.Error)
+			continue
+		}
+		urls = append(urls, result.Value)
+	}
+	return urls, errs
+}
+
+// numbered returns count results and the URLs they hold.
+func numbered(count int) (results, urls []string) {
+	for i := range count {
+		url := fmt.Sprintf("https://example.com/%d", i)
+		results = append(results, fmt.Sprintf(`"task":{"url":%q},"page":{"url":%q}`, url, url))
+		urls = append(urls, url)
+	}
+	return results, urls
+}
+
+func TestRunReadsEveryPage(t *testing.T) {
+	results, want := numbered(25)
+	tests := []struct {
+		name     string
+		total    int
+		hasMore  bool
+		requests int
+	}{
+		{name: "has_more is false although more pages follow", total: 25, requests: 3},
+		{name: "a result set above the exact count ends with an empty page", total: 10, hasMore: true, requests: 4},
+		{name: "fewer results than counted end with an empty page", total: 30, requests: 4},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			search := &fakeSearch{results: results, pageLimit: 10, total: test.total, hasMore: test.hasMore}
+			urls, errs := search.run(t, newTestSource())
+			if len(errs) != 0 {
+				t.Fatalf("errors = %v, want none", errs)
+			}
+			if !slices.Equal(urls, want) {
+				t.Fatalf("URLs = %v, want %v", urls, want)
+			}
+			if search.requests != test.requests {
+				t.Fatalf("requests = %d, want %d", search.requests, test.requests)
+			}
+		})
+	}
+}
+
+func TestRunReturnsSubmittedURL(t *testing.T) {
+	search := &fakeSearch{pageLimit: 10, total: 3, results: []string{
+		`"task":{"url":"http://example.com/old"},"page":{"url":"https://www.example.com/new"}`,
+		`"task":{"url":"https://example.com/left"},"page":{"url":"https://other.test/"}`,
+		`"task":{"url":"https://example.com/same"},"page":{"url":"https://example.com/same"}`,
+	}}
+	urls, errs := search.run(t, newTestSource())
+	if len(errs) != 0 {
+		t.Fatalf("errors = %v, want none", errs)
+	}
+	want := []string{"https://www.example.com/new", "http://example.com/old", "https://example.com/left", "https://example.com/same"}
+	if !slices.Equal(urls, want) {
+		t.Fatalf("URLs = %v, want %v", urls, want)
+	}
+}
+
+func TestRunRequestHeaders(t *testing.T) {
+	results, _ := numbered(1)
+	search := &fakeSearch{results: results, pageLimit: 10, total: 1}
+	if urls, errs := search.run(t, newTestSource()); len(urls) != 1 || len(errs) != 0 {
+		t.Fatalf("URLs = %v, errors = %v, want one URL", urls, errs)
+	}
+	header := search.headers[0]
+	if got := header.Get("API-Key"); got != "test-key" {
+		t.Errorf("API-Key = %q, want %q", got, "test-key")
+	}
+	if got := header.Get("User-Agent"); got != userAgent {
+		t.Errorf("User-Agent = %q, want %q", got, userAgent)
+	}
+}
+
+func TestRunSkipsWithoutKey(t *testing.T) {
+	if !(&Source{}).NeedsKey() {
+		t.Error("the source works without a key, want it to need one")
+	}
+	for _, keys := range [][]string{nil, {""}} {
+		t.Run(fmt.Sprintf("keys %q", keys), func(t *testing.T) {
+			results, _ := numbered(1)
+			search := &fakeSearch{results: results, pageLimit: 10, total: 1}
+			src := &Source{}
+			src.AddApiKeys(keys)
+			if urls, errs := search.run(t, src); len(urls) != 0 || len(errs) != 0 {
+				t.Fatalf("URLs = %v, errors = %v, want none", urls, errs)
+			}
+			if search.requests != 0 {
+				t.Fatalf("requests = %d, want 0", search.requests)
+			}
+		})
+	}
+}
+
+func TestRunRateLimit(t *testing.T) {
+	results, want := numbered(20)
+	limit := func(window, resetAfter string) http.Header {
+		return http.Header{"X-Rate-Limit-Window": {window}, "X-Rate-Limit-Reset-After": {resetAfter}}
+	}
+
+	t.Run("waits for the limit per minute", func(t *testing.T) {
+		search := &fakeSearch{results: results, pageLimit: 10, total: 20, limited: map[int]http.Header{2: limit("minute", "0")}}
+		urls, errs := search.run(t, newTestSource())
+		if len(errs) != 0 || !slices.Equal(urls, want) {
+			t.Fatalf("URLs = %v, errors = %v, want all URLs", urls, errs)
+		}
+		if search.requests != 3 {
+			t.Fatalf("requests = %d, want 3", search.requests)
+		}
+	})
+
+	t.Run("reports the limit per hour and keeps the results", func(t *testing.T) {
+		search := &fakeSearch{results: results, pageLimit: 10, total: 20, limited: map[int]http.Header{2: limit("hour", "1951")}}
+		urls, errs := search.run(t, newTestSource())
+		if !slices.Equal(urls, want[:10]) {
+			t.Fatalf("URLs = %v, want those of the first page", urls)
+		}
+		if len(errs) != 1 || !strings.Contains(errs[0].Error(), "limit per hour reached, it resets in 32m31s") {
+			t.Fatalf("errors = %v, want the limit per hour", errs)
+		}
+		if search.requests != 2 {
+			t.Fatalf("requests = %d, want 2", search.requests)
+		}
+	})
+
+	t.Run("does not ask again before the limit per hour resets", func(t *testing.T) {
+		search := &fakeSearch{results: results, pageLimit: 20, total: 20, limited: map[int]http.Header{1: limit("hour", "1951")}}
+		src := newTestSource()
+		for range 2 {
+			if urls, errs := search.run(t, src); len(urls) != 0 || len(errs) != 1 || !strings.Contains(errs[0].Error(), "limit per hour reached") {
+				t.Fatalf("URLs = %v, errors = %v, want only the limit per hour", urls, errs)
+			}
+		}
+		if search.requests != 1 {
+			t.Fatalf("requests = %d, want 1", search.requests)
+		}
+
+		src.AddApiKeys([]string{"other-key"})
+		if urls, errs := search.run(t, src); len(errs) != 0 || !slices.Equal(urls, want) {
+			t.Fatalf("URLs = %v, errors = %v, want all URLs with a key that has no limit", urls, errs)
+		}
+
+		src.AddApiKeys([]string{"test-key"})
+		src.limits.Store("test-key", rateLimit{window: "hour", reset: time.Now()})
+		if urls, errs := search.run(t, src); len(errs) != 0 || !slices.Equal(urls, want) {
+			t.Fatalf("URLs = %v, errors = %v, want all URLs after the reset", urls, errs)
+		}
+	})
+
+	t.Run("does not trust a negative reset", func(t *testing.T) {
+		search := &fakeSearch{results: results, pageLimit: 10, total: 20, limited: map[int]http.Header{1: limit("minute", "-5")}}
+		urls, errs := search.run(t, newTestSource())
+		if len(urls) != 0 || len(errs) != 1 || search.requests != 1 {
+			t.Fatalf("URLs = %v, errors = %v after %d requests, want an error after 1", urls, errs, search.requests)
+		}
+	})
+
+	t.Run("gives up when the limit per minute stays", func(t *testing.T) {
+		limited := map[int]http.Header{}
+		for n := range 10 {
+			limited[n+1] = limit("minute", "0")
+		}
+		search := &fakeSearch{results: results, pageLimit: 10, total: 20, limited: limited}
+		urls, errs := search.run(t, newTestSource())
+		if len(urls) != 0 || len(errs) != 1 || !strings.Contains(errs[0].Error(), "limit per minute reached") {
+			t.Fatalf("URLs = %v, errors = %v, want only the limit per minute", urls, errs)
+		}
+		if search.requests != maxAttempts {
+			t.Fatalf("requests = %d, want %d", search.requests, maxAttempts)
+		}
+	})
+
+	t.Run("stops waiting when the context ends", func(t *testing.T) {
+		search := &fakeSearch{results: results, pageLimit: 10, total: 20, limited: map[int]http.Header{1: limit("minute", "50")}}
+		src := newTestSource()
+		ctx, cancel := context.WithTimeout(context.WithValue(t.Context(), session.CtxSourceArg, src.Name()), 50*time.Millisecond)
+		defer cancel()
+		var errs []error
+		for result := range src.Run(ctx, "example.com", newTestSession(t, &http.Client{Transport: search})) {
+			errs = append(errs, result.Error)
+		}
+		if len(errs) != 1 || !errors.Is(errs[0], context.DeadlineExceeded) {
+			t.Fatalf("errors = %v, want the end of the context", errs)
+		}
+	})
 }
 
 func TestBuildSearchAfter(t *testing.T) {
@@ -530,6 +794,12 @@ func TestBuildSearchAfter(t *testing.T) {
 			}
 		})
 	}
+}
+
+func newTestSource() *Source {
+	src := &Source{}
+	src.AddApiKeys([]string{"test-key"})
+	return src
 }
 
 func newTestSession(t *testing.T, client *http.Client) *session.Session {
