@@ -93,28 +93,13 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 		}
 		_ = resp.Body.Close()
 
-		years := searchYears(sess.DateRange)
-
-		searchIndexes := make(map[string]string)
-		for _, year := range years {
-			for _, index := range indexes {
-				if strings.Contains(index.ID, year) && index.overlaps(sess.DateRange) {
-					if _, ok := searchIndexes[year]; !ok {
-						searchIndexes[year] = index.APIURL
-						break
-					}
-				}
-			}
-		}
-
-		// iterate over years rather than the map so the order is deterministic, and
 		// keep going when an index errors out: the commoncrawl index frontend returns
 		// intermittent 502/504s, and one bad index shouldn't discard the others.
-		for _, year := range years {
+		for _, year := range searchYears(sess.DateRange, indexes) {
 			if ctx.Err() != nil {
 				break
 			}
-			if apiURL, ok := searchIndexes[year]; ok {
+			if apiURL, ok := newestCollection(indexes, year, sess.DateRange); ok {
 				s.getURLs(ctx, apiURL, rootUrl, sess, results)
 			}
 		}
@@ -123,13 +108,29 @@ func (s *Source) Run(ctx context.Context, rootUrl string, sess *session.Session)
 	return results
 }
 
+// newestCollection returns the API URL of the newest collection of the year that
+// was crawled within the date range. The indexes are sorted, newest first.
+func newestCollection(indexes []indexResponse, year string, dateRange session.DateRange) (string, bool) {
+	for _, index := range indexes {
+		if strings.Contains(index.ID, year) && index.overlaps(dateRange) {
+			return index.APIURL, true
+		}
+	}
+	return "", false
+}
+
 // searchYears lists the years to search, newest first: the last maxYearsBack
 // years up to the end of the date range, or every year back to its start when
 // -from is set.
-func searchYears(dateRange session.DateRange) []string {
+func searchYears(dateRange session.DateRange, indexes []indexResponse) []string {
 	endYear := year
 	if dateRange.To != "" {
 		endYear = min(endYear, yearOf(dateRange.To))
+	}
+	// the first crawl of a year is published weeks after the year has started, and
+	// until then the year before is the last one to search
+	if _, ok := newestCollection(indexes, strconv.Itoa(endYear), dateRange); !ok {
+		endYear--
 	}
 	startYear := endYear - maxYearsBack + 1
 	if dateRange.From != "" {

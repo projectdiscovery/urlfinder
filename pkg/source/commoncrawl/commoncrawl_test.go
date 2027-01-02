@@ -1,13 +1,13 @@
 package commoncrawl
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -230,20 +230,36 @@ func TestGetURLsSendsStatusCodeFilters(t *testing.T) {
 }
 
 func TestSearchYears(t *testing.T) {
-	current := strconv.Itoa(year)
+	oldYear := year
+	t.Cleanup(func() { year = oldYear })
+
+	indexes := []indexResponse{
+		{ID: "CC-MAIN-2024-10", From: "2024-02-20T21:10:55", To: "2024-03-05T15:40:45"},
+		{ID: "CC-MAIN-2021-04", From: "2021-01-15T13:41:01", To: "2021-01-28T16:41:24"},
+		{ID: "CC-MAIN-2015-06", From: "2015-01-25T00:00:00", To: "2015-02-08T00:00:00"},
+	}
 	tests := []struct {
+		name      string
+		year      int
 		dateRange session.DateRange
 		want      []string
 	}{
-		{session.DateRange{}, []string{current, strconv.Itoa(year - 1), strconv.Itoa(year - 2), strconv.Itoa(year - 3), strconv.Itoa(year - 4)}},
-		{session.DateRange{From: "2019", To: "202103"}, []string{"2021", "2020", "2019"}},
-		{session.DateRange{To: "2015"}, []string{"2015", "2014", "2013", "2012", "2011"}},
-		{session.DateRange{From: current + "0101"}, []string{current}},
+		{"no range", 2024, session.DateRange{}, []string{"2024", "2023", "2022", "2021", "2020"}},
+		{"from and to", 2024, session.DateRange{From: "2019", To: "202103"}, []string{"2021", "2020", "2019"}},
+		{"to alone", 2024, session.DateRange{To: "2015"}, []string{"2015", "2014", "2013", "2012", "2011"}},
+		{"from the start of this year", 2024, session.DateRange{From: "20240101"}, []string{"2024"}},
+		{"no crawl this year yet", 2025, session.DateRange{}, []string{"2024", "2023", "2022", "2021", "2020"}},
+		{"no crawl this year yet, with from", 2025, session.DateRange{From: "2023"}, []string{"2024", "2023"}},
+		{"no crawl this year yet, from its start", 2025, session.DateRange{From: "20250101"}, nil},
+		{"to is before the first crawl of its year", 2024, session.DateRange{To: "20240131"}, []string{"2023", "2022", "2021", "2020", "2019"}},
 	}
 	for _, tt := range tests {
-		if got := searchYears(tt.dateRange); !slices.Equal(got, tt.want) {
-			t.Errorf("searchYears(%+v) = %v, want %v", tt.dateRange, got, tt.want)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			year = tt.year
+			if got := searchYears(tt.dateRange, indexes); !slices.Equal(got, tt.want) {
+				t.Errorf("searchYears(%+v) = %v, want %v", tt.dateRange, got, tt.want)
+			}
+		})
 	}
 }
 
@@ -318,7 +334,6 @@ func TestIndexOverlapsBoundaries(t *testing.T) {
 // collinfo.json and records which collections it queries.
 func TestRunQueriesOnlyIndexesOverlappingDateRange(t *testing.T) {
 	oldIndexURL, oldYear := indexURL, year
-	year = 2024
 	t.Cleanup(func() { indexURL, year = oldIndexURL, oldYear })
 
 	collections := []struct{ id, from, to string }{
@@ -331,9 +346,15 @@ func TestRunQueriesOnlyIndexesOverlappingDateRange(t *testing.T) {
 	}
 	tests := []struct {
 		name      string
+		year      int // 2024 when not set
 		dateRange session.DateRange
 		want      []string
 	}{
+		{
+			name: "no crawl this year yet",
+			year: 2025,
+			want: []string{"CC-MAIN-2024-30", "CC-MAIN-2023-50", "CC-MAIN-2022-40", "CC-MAIN-2021-43", "CC-MAIN-2020-45"},
+		},
 		{
 			name: "no range queries the newest collection of each of the last five years",
 			want: []string{"CC-MAIN-2024-30", "CC-MAIN-2023-50", "CC-MAIN-2022-40", "CC-MAIN-2021-43", "CC-MAIN-2020-45"},
@@ -416,6 +437,7 @@ func TestRunQueriesOnlyIndexesOverlappingDateRange(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			year = cmp.Or(tt.year, 2024)
 			var mu sync.Mutex
 			var queried []string
 			var server *httptest.Server
