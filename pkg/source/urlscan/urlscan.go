@@ -25,8 +25,8 @@ const (
 	// random, with 429
 	userAgent = "urlfinder (https://github.com/projectdiscovery/urlfinder)"
 
-	// The limit per minute is worth waiting for, the ones per hour and per day
-	// are not.
+	// A limit that resets within a minute is worth waiting for. This is always the
+	// case for the one per minute, and seldom for the ones per hour and per day.
 	maxRateLimitWait = time.Minute
 	maxAttempts      = 3
 )
